@@ -1,10 +1,16 @@
 # RipShelf Converter
 
-A lightweight, free Mac app for the music you ripped from your own CDs: **convert ALAC / FLAC to MP3 or AAC**, **fix ID3 tags**, and **add album art**, so even an old MP3 player shows everything properly.
+A lightweight, free Mac app for the music on your own CDs: **rip a CD to lossless ALAC**, **convert ALAC / FLAC to MP3 or AAC**, **fix ID3 tags**, and **add album art**, so even an old MP3 player shows everything properly.
 
 ![RipShelf Converter showing an album's tracks, tags and cover](docs/screenshot.png)
 
 ## What it does
+
+**Rip CDs**
+- Looks the disc up on [MusicBrainz](https://musicbrainz.org) and fills in album, artist and track names, which you can edit before ripping
+- Finds a cover online; you decide whether to add it
+- Saves lossless ALAC `.m4a` with tags and cover, into `~/Music/RipShelf/Artist/Album`, then opens that album
+- Reads with [cd-paranoia](https://github.com/libcdio/libcdio-paranoia) error correction, or as a plain copy through macOS
 
 **Convert**
 - ALAC, FLAC, WAV and OGG to **MP3** (LAME `-V0`, `-V2` or 320 kbps CBR) or **AAC-LC 256 kbps `.m4a`** (Apple's encoder, built into macOS)
@@ -33,11 +39,12 @@ Nothing is written to your files until you press **Save**. The interface is in E
 - macOS (developed and tested on macOS 27)
 - Python 3.9 or newer (tested with 3.11)
 - [Homebrew](https://brew.sh) packages `ffmpeg` and `lame`
+- For CD ripping: a CD drive, and `libcdio-paranoia` for error correction
 
 ## Install
 
 ```bash
-brew install ffmpeg lame
+brew install ffmpeg lame libcdio-paranoia
 ```
 
 ```bash
@@ -52,7 +59,7 @@ It creates a local Python environment and builds **RipShelf Converter.app** in t
 
 ## Use
 
-1. **Choose folder…** (or drag a folder from Finder onto the window)
+1. To start from a CD, insert it and press **Rip CD…**. For files you already have, **Choose folder…** (or drag a folder from Finder onto the window)
 2. Check tags and covers. Albums that need work are marked in the sidebar
 3. **Match albums online…** or edit by hand, then **Save**
 4. **Convert…**, pick MP3 or AAC, and **Start**
@@ -60,12 +67,14 @@ It creates a local Python environment and builds **RipShelf Converter.app** in t
 ## Privacy and security
 
 - The app runs on your Mac. There is no account and no telemetry.
-- Only when you use an online search, the artist and album text is sent to Apple's iTunes Search API and Deezer, and cover images are downloaded from their servers.
+- When you use an online search, the artist and album text is sent to Apple's iTunes Search API and Deezer, and cover images are downloaded from their servers.
+- When you open **Rip CD…** with a disc in the drive, the disc's table of contents (track positions) is sent to MusicBrainz, identified by the app name and this project's address. If the disc is found, a cover search as above starts by itself.
 - The window talks to a small server on `127.0.0.1`. It requires a random key created at each start, so web pages and other user accounts cannot use it.
 
 ## Good to know
 
-- **It does not rip CDs.** Rip with a tool such as XLD or Apple Music, then use this app.
+- **CD ripping has not been tried on a real drive yet.** It was built and tested against simulated discs. If error correction fails on your drive, switch **Reading** to plain copy.
+- **Rips are not verified** against AccurateRip or a second read, and the drive's read offset is not corrected. For scratched or irreplaceable discs, a dedicated ripper such as XLD can check the result.
 - **Not yet verified on a physical player.** The output settings follow the published specs of the Sony NWZ-A728. Try a few songs on your device before converting a whole library.
 - Audio settings follow encoder documentation, community consensus and measurements; no blind listening tests were done.
 - **Album art belongs to its owners.** Apple's [Search API terms](https://performance-partners.apple.com/search-api) allow its artwork only to promote store content, and Deezer has its own terms. Whether to use downloaded covers is your decision; you can always drop in your own images.
@@ -83,16 +92,16 @@ It creates a local Python environment and builds **RipShelf Converter.app** in t
 
 [GPL-3.0-or-later](LICENSE). Free to use, change and share; shared changes must stay open source.
 
-Uses [mutagen](https://github.com/quodlibet/mutagen) (GPL-2.0-or-later), [pywebview](https://github.com/r0x0r/pywebview) (BSD-3-Clause), [PyObjC](https://github.com/ronaldoussoren/pyobjc) (MIT) and [certifi](https://github.com/certifi/python-certifi) (MPL-2.0). `ffmpeg` and `lame` are installed separately and are not included.
+Uses [mutagen](https://github.com/quodlibet/mutagen) (GPL-2.0-or-later), [pywebview](https://github.com/r0x0r/pywebview) (BSD-3-Clause), [PyObjC](https://github.com/ronaldoussoren/pyobjc) (MIT) and [certifi](https://github.com/certifi/python-certifi) (MPL-2.0). `ffmpeg`, `lame` and `cd-paranoia` are installed separately and are not included.
 
-Sony, Walkman, Apple, iTunes and Deezer are trademarks of their owners. This project is not affiliated with any of them.
+Sony, Walkman, Apple, iTunes, Deezer and MusicBrainz are trademarks of their owners. This project is not affiliated with any of them.
 
 ---
 
 ## 한국어 안내
 
-직접 리핑한 CD 음악을 정리하는 가벼운 무료 맥 앱입니다. **ALAC·FLAC을 MP3나 AAC로 변환**하고, **ID3 태그를 고치고(깨진 한글 복구 포함)**, **앨범 커버를 넣어** 오래된 MP3 플레이어에서도 잘 보이게 해 줍니다. 화면은 설정에서 한국어로 바꿀 수 있습니다.
+가지고 있는 CD의 음악을 정리하는 가벼운 무료 맥 앱입니다. **CD를 무손실 ALAC으로 리핑**하고(MusicBrainz에서 곡 정보를 가져옵니다), **ALAC·FLAC을 MP3나 AAC로 변환**하고, **ID3 태그를 고치고(깨진 한글 복구 포함)**, **앨범 커버를 넣어** 오래된 MP3 플레이어에서도 잘 보이게 해 줍니다. 화면은 설정에서 한국어로 바꿀 수 있습니다.
 
-설치: `brew install ffmpeg lame` → 이 폴더에서 `bash setup.command` → `RipShelf Converter.app` 실행.
+설치: `brew install ffmpeg lame libcdio-paranoia` → 이 폴더에서 `bash setup.command` → `RipShelf Converter.app` 실행.
 
-CD 리핑 기능은 없고, 실제 플레이어에서의 재생은 아직 확인하지 않았으니 몇 곡으로 먼저 시험해 주세요.
+CD 리핑은 실제 드라이브에서 아직 시험하지 않았고(가상 디스크로만 확인), 다른 리핑 결과와 비교하는 검증은 하지 않습니다. 실제 플레이어에서의 재생도 아직 확인하지 않았으니 몇 곡으로 먼저 시험해 주세요.

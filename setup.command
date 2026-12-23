@@ -45,4 +45,5 @@ touch "$APP"
 missing=""
 for t in ffmpeg ffprobe lame; do PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" command -v "$t" >/dev/null || missing="$missing $t"; done
 [ -z "$missing" ] || echo "Missing:$missing. Install with: brew install ffmpeg lame"
+PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" command -v cd-paranoia >/dev/null || echo "Optional, for CD ripping with error correction: brew install libcdio-paranoia"
 echo "Done. Double-click \"$APP\" to start."

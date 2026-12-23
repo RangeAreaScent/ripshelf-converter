@@ -5,8 +5,8 @@
 <title>RipShelf Converter</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-:root{color-scheme:light dark;--bg:#f5f4f8;--panel:#fff;--line:#e2e0e9;--text:#1d1b24;--sub:#6b6877;--accent:#6a4bd6;--on-accent:#fff;--soft:#efebfd;--warn:#8f5500;--warn-soft:#fcefd8;--ok:#1b7a3a;--ok-soft:#e1f3e6;--bad:#c02a2a;--dirty:#ffefa8}
-@media(prefers-color-scheme:dark){:root{--bg:#18171d;--panel:#222128;--line:#37353f;--text:#f2f0f7;--sub:#a3a0ae;--accent:#a78fff;--on-accent:#1a1230;--soft:#322b50;--warn:#f0ad4e;--warn-soft:#43351c;--ok:#66cc86;--ok-soft:#1f3a29;--bad:#ff7d7d;--dirty:#534717}}
+:root{color-scheme:light dark;--bg:#f5f5f6;--panel:#fff;--line:#e3e3e6;--text:#1c1c1e;--sub:#6b6b71;--accent:#ff9500;--accent-text:#a35a00;--on-accent:#141414;--soft:#ffecd1;--warn:#735c00;--warn-soft:#faf0bd;--ok:#1b7a3a;--ok-soft:#e1f3e6;--bad:#c02a2a;--dirty:#ffefa8;accent-color:var(--accent)}
+@media(prefers-color-scheme:dark){:root{--bg:#18181a;--panel:#222225;--line:#38383c;--text:#f2f2f3;--sub:#a2a2a8;--accent:#ff9f0a;--accent-text:#ffb340;--on-accent:#141414;--soft:#46321a;--warn:#e6d25f;--warn-soft:#3a3718;--ok:#66cc86;--ok-soft:#1f3a29;--bad:#ff7d7d;--dirty:#534717}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;height:100vh;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;font:13px/1.45 -apple-system,"Apple SD Gothic Neo",system-ui,sans-serif;background:var(--bg);color:var(--text)}
@@ -15,7 +15,7 @@ button{padding:5px 12px;border:1px solid var(--line);border-radius:6px;backgroun
 button:hover:not(:disabled){border-color:var(--accent)}
 button:disabled{opacity:.45;cursor:default}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
-:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+:focus-visible{outline:2px solid var(--accent-text);outline-offset:1px}
 input[type=text],select{padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
 header,.bar{display:flex;gap:8px;align-items:center;padding:9px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 header h1{font-size:15px;margin:0 10px 0 0;white-space:nowrap}
@@ -61,7 +61,7 @@ main{display:grid;grid-template-columns:212px minmax(0,1fr) 256px;min-height:0}
 #tbody td.file{padding:0 6px}
 #tbody td.fmt,#tbody td.cv{color:var(--sub);padding:0 4px;font-size:12px}
 #tbody td.ck,#tracks th.ck{text-align:center;padding:0}
-.warn{color:var(--warn)}.bad{color:var(--bad)}.ok{color:var(--ok)}.pend{color:var(--accent)}
+.warn{color:var(--warn)}.bad{color:var(--bad)}.ok{color:var(--ok)}.pend{color:var(--accent-text)}
 
 aside{overflow:auto;padding:12px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:18px}
 aside h2{font-size:13px;margin:0 0 8px}
@@ -115,13 +115,29 @@ dialog .form{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:c
 .card h4{margin:0;font-size:14px;overflow-wrap:anywhere}
 .card p{margin:3px 0;overflow-wrap:anywhere}
 .card select{max-width:100%;margin-top:4px}
-.card summary{cursor:pointer;color:var(--accent);margin-top:4px;font-size:12px}
+.card summary{cursor:pointer;color:var(--accent-text);margin-top:4px;font-size:12px}
 .badge{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:5px;margin-right:6px}
 .badge.strong{background:var(--ok-soft);color:var(--ok)}
 .badge.review{background:var(--warn-soft);color:var(--warn)}
 .badge.none{background:var(--line)}
 
-#veil{position:fixed;inset:8px;z-index:50;display:flex;align-items:center;justify-content:center;border:3px dashed var(--accent);border-radius:14px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);font-size:20px;font-weight:600;pointer-events:none}
+/* CD 리핑 */
+.cdgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px 10px;margin:8px 0}
+.cdgrid label{display:flex;flex-direction:column;font-size:11.5px;color:var(--sub);min-width:0}
+.cdgrid input,.cdgrid select{width:100%;min-width:0;color:var(--text)}
+.cdgrid .span2{grid-column:span 2}
+.cdgrid .span3{grid-column:1/-1}
+.cdcover{display:flex;gap:10px;align-items:center;margin:8px 0;min-height:64px}
+.cdcover img{width:64px;height:64px;object-fit:cover;border-radius:6px}
+.cdcover>div{flex:1;min-width:0}
+.cdcover label{display:flex;gap:4px;align-items:center}
+#cdtracks input[type=text]{width:100%;padding:2px 6px}
+#cdtracks td{vertical-align:middle}
+#cdtracks .n{width:26px;text-align:right}
+#cdtracks .len{width:44px}
+#cdtracks .st{width:110px;font-size:11.5px}
+
+#veil{position:fixed;inset:8px;z-index:50;display:flex;align-items:center;justify-content:center;border:3px dashed var(--accent);border-radius:14px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-text);font-size:20px;font-weight:600;pointer-events:none}
 </style>
 </head>
 <body>
@@ -130,6 +146,7 @@ dialog .form{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:c
   <input id="root" type="text" data-i18n-ph="root_ph" spellcheck="false">
   <button id="pick" data-i18n="choose"></button>
   <button id="scan" data-i18n="scan"></button>
+  <button id="ripbtn" data-i18n="rip_btn"></button>
   <button id="settings" data-i18n="settings"></button>
 </header>
 
@@ -234,6 +251,34 @@ dialog .form{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:c
   </div>
   <div id="blist"></div>
   <div class="bfoot"><span id="bsum" class="sub"></span><button id="bclose" data-i18n="close"></button><button id="bapply" class="primary" disabled></button></div>
+</dialog>
+
+<dialog id="cddlg" class="wide">
+  <h3 data-i18n="cd_title"></h3>
+  <p class="note" id="cdstatus"></p>
+  <div id="cdform" hidden>
+    <div class="cdgrid">
+      <label class="span3" id="cdrelrow" hidden><span data-i18n="cd_match"></span><select id="cdrel"></select></label>
+      <label><span data-i18n="col_albumartist"></span><input id="cd-albumartist" type="text"></label>
+      <label class="span2"><span data-i18n="col_album"></span><input id="cd-album" type="text"></label>
+      <label><span data-i18n="col_year"></span><input id="cd-year" type="text"></label>
+      <label><span data-i18n="col_disc"></span><input id="cd-disc" type="text"></label>
+      <label><span data-i18n="col_genre"></span><input id="cd-genre" type="text"></label>
+    </div>
+    <div class="cdcover">
+      <img id="cdart" alt="" hidden><span id="cdnoart" class="disc"></span>
+      <div><div id="cdartname" class="sub"></div><label><input id="cdusecover" type="checkbox"> <span data-i18n="cd_usecover"></span></label></div>
+      <button id="cdfind" data-i18n="cd_find"></button>
+    </div>
+    <div class="plist"><table><tbody id="cdtracks"></tbody></table></div>
+    <div class="cdgrid">
+      <label><span data-i18n="cd_method"></span><select id="cdmethod"><option value="paranoia" data-i18n="cd_m_paranoia"></option><option value="copy" data-i18n="cd_m_copy"></option></select></label>
+      <label class="span2"><span data-i18n="outdir"></span><input id="cdout" type="text" spellcheck="false"></label>
+    </div>
+    <p class="note" id="cdhint" data-i18n="cd_need_paranoia" hidden></p>
+    <p class="note" data-i18n="cd_note"></p>
+  </div>
+  <div class="row end"><button id="cdrefresh" data-i18n="cd_refresh"></button><button id="cdclose"></button><button id="cdgo" class="primary" disabled></button></div>
 </dialog>
 
 <dialog id="ldlg" class="wide">
@@ -989,6 +1034,133 @@ $('#dgo').onclick = async () => {
   S.converting = false; $('#dgo').disabled = $('#preset').disabled = false;
   const sum = document.createElement('li'); sum.innerHTML = `<b>${esc(t(S.cancel ? 'stopped' : 'finished'))}</b>: ${esc(t('conv_summary', { done, skipped, failed }))}`; log.prepend(sum);
   msg(t('conv_status', { done, skipped, failed, dir: out_dir }), failed ? 'warn' : 'ok');
+};
+
+// ---------- CD 리핑: 디스크 읽기 → MusicBrainz로 식별 → 커버 확인 → ALAC로 저장 → 저장한 폴더 열기
+const C = { disc: null, releases: [], art: '', running: false, token: 0 };
+const mmss = s => { const r = Math.round(s); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; };
+const cdRows = () => $$('#cdtracks tr');
+const cdAlbum = () => Object.fromEntries(['albumartist','album','year','disc','genre'].map(k => [k, $('#cd-' + k).value.trim()]));
+const cdSay = (text, kind) => { const s = $('#cdstatus'); s.textContent = text; s.className = 'note ' + (kind || ''); };
+
+function cdButtons() {
+  const n = cdRows().filter(tr => tr.querySelector('[data-cdsel]').checked).length;
+  $('#cdgo').textContent = t('cd_go', { n }); $('#cdgo').disabled = !C.disc || !n || C.running; $('#cdgo').hidden = !C.disc;
+  $('#cdclose').textContent = t(C.running ? 'cd_stop' : 'close');
+  $('#cdrefresh').disabled = C.running;
+  $$('#cdform input, #cdform select, #cdfind').forEach(e => { e.disabled = C.running; });
+}
+function cdSetArt(c) {      // c: 앨범 검색 후보 (없으면 지움)
+  C.art = c?.art || '';
+  $('#cdart').hidden = !c; $('#cdnoart').hidden = !!c;
+  if (c) $('#cdart').src = c.thumb;
+  $('#cdartname').textContent = c ? `${c.artist} — ${c.title}` + (c.confidence === 'strong' ? '' : ` (${t('b_check')})`) : t('cd_nocover');
+  $('#cdusecover').checked = c?.confidence === 'strong';      // 확실한 것만 미리 체크
+}
+// 온라인 앨범 검색(일괄 찾기와 같은 것)으로 커버를 찾고, 비어 있는 곡 제목을 채운다
+async function cdFindCover(byUser) {
+  const a = cdAlbum(), token = C.token, query = `${a.albumartist} ${a.album}`.trim();
+  if (!query) return byUser && cdSay(t('cd_type_first'), 'warn');
+  $('#cdartname').textContent = t('searching');
+  try {
+    const rows = cdRows();
+    const files = rows.map((tr, i) => ({ ...a, title: tr.querySelector('[data-cd=title]').value, artist: a.albumartist,
+      track: tr.dataset.no, disc: '', name: tr.dataset.no + '.m4a', length: C.disc.tracks[i].length }));
+    const res = await post('/api/album/match', { folder: '', parent: '', query, files });
+    if (token !== C.token) return;
+    const c = res.candidates.find(x => x.confidence !== 'none');
+    cdSetArt(c);
+    if (c && (byUser || c.confidence === 'strong')) {
+      rows.forEach((tr, i) => { const el = tr.querySelector('[data-cd=title]'); if (!el.value && c.pairs[i]) el.value = c.pairs[i].title; });
+      if (!$('#cd-year').value) $('#cd-year').value = c.year || '';
+      if (!$('#cd-genre').value) $('#cd-genre').value = c.genre || '';
+    }
+  } catch (e) { cdSetArt(); cdSay(t('search_failed', { e: e.message }), 'bad'); }
+}
+function cdUse(i) {
+  const r = C.releases[i];
+  $('#cd-albumartist').value = r.artist; $('#cd-album').value = r.album; $('#cd-year').value = r.year;
+  $('#cd-disc').value = r.discs > 1 ? r.disc : '';
+  cdRows().forEach(tr => {
+    const x = r.tracks.find(x => String(x.no) === tr.dataset.no);
+    tr.querySelector('[data-cd=title]').value = x?.title || '';
+    tr.querySelector('[data-cd=artist]').value = x && x.artist !== r.artist ? x.artist : '';
+  });
+}
+async function cdRefresh() {
+  const token = ++C.token;
+  cdSay(t('cd_looking')); $('#cdform').hidden = true; C.disc = null; cdButtons();
+  let j;
+  try { j = await api('/api/cd'); } catch (e) { return cdSay(t('cd_failed', { e: e.message }), 'bad'); }
+  if (token !== C.token) return;
+  if (!j.disc) return cdSay(t('cd_none'), 'warn');
+  C.disc = j.disc; C.releases = [];
+  ['albumartist','album','year','disc','genre'].forEach(k => { $('#cd-' + k).value = ''; });
+  $('#cdtracks').innerHTML = j.disc.tracks.map(x => `<tr data-no="${esc(x.no)}"><td><input type="checkbox" data-cdsel checked></td><td class="n sub">${esc(x.no)}</td>`
+    + `<td><input type="text" data-cd="title" placeholder="${esc(t('col_title'))}"></td><td><input type="text" data-cd="artist" placeholder="${esc(t('cd_artist_ph'))}"></td>`
+    + `<td class="len sub">${mmss(x.length)}</td><td class="st"></td></tr>`).join('');
+  $('#cdmethod option[value=paranoia]').disabled = !j.paranoia;
+  $('#cdmethod').value = j.paranoia ? 'paranoia' : 'copy'; $('#cdhint').hidden = j.paranoia;
+  if (!$('#cdout').value) $('#cdout').value = localStorage.ripDir || j.out;
+  $('#cdrelrow').hidden = true; cdSetArt(); $('#cdform').hidden = false; cdButtons();
+  const summary = t('cd_found', { n: j.disc.tracks.length, time: mmss(j.disc.tracks.reduce((a, x) => a + x.length, 0)) });
+  cdSay(`${summary} ${t('cd_checking')}`);
+  try {
+    const { releases } = await post('/api/cd/lookup', {});
+    if (token !== C.token) return;
+    C.releases = releases;
+    if (!releases.length) return cdSay(`${summary} ${t('cd_nomatch')}`, 'warn');
+    $('#cdrel').innerHTML = releases.map((r, i) => `<option value="${i}">${esc(`${r.artist} — ${r.album}` + ([r.year, r.country].filter(Boolean).length ? ` (${[r.year, r.country].filter(Boolean).join(', ')})` : ''))}</option>`).join('');
+    $('#cdrelrow').hidden = releases.length < 2;
+    cdUse(0); cdSay(`${summary} ${t('cd_matched')}`); cdButtons();
+    cdFindCover(false);
+  } catch (e) { if (token === C.token) cdSay(`${summary} ${t('cd_mberr', { e: e.message })}`, 'warn'); }
+}
+function cdProgress(s) {
+  const done = new Map(s.results.map(x => [String(x.no), x]));
+  cdRows().forEach(tr => {
+    const x = done.get(tr.dataset.no), cell = tr.querySelector('.st');
+    if (x) cell.innerHTML = x.ok ? (x.skipped ? `<span class="sub">${esc(t('conv_skipped'))}</span>` : '<span class="ok">✓</span>') : `<span class="bad" title="${esc(x.error)}">✗ ${esc(t('cd_fail'))}</span>`;
+    else cell.textContent = String(s.current) === tr.dataset.no ? t('cd_reading') : '';
+  });
+}
+async function cdPoll() {
+  let s;
+  try { s = await api('/api/cd/status'); } catch { return setTimeout(cdPoll, 2000); }
+  cdProgress(s);
+  if (s.running) return setTimeout(cdPoll, 1000);
+  C.running = false; cdButtons();
+  const ok = s.results.filter(x => x.ok && !x.skipped).length, skipped = s.results.filter(x => x.skipped).length, failed = s.results.filter(x => !x.ok).length;
+  const summary = t('cd_finished', { ok, skipped, failed });
+  const why = s.results.find(x => !x.ok)?.error.trim().split('\n').pop();      // 첫 실패의 마지막 줄 (전문은 각 칸의 툴팁)
+  cdSay([summary, why, !ok && !skipped && $('#cdmethod').value === 'paranoia' ? t('cd_try_copy') : ''].filter(Boolean).join(' '), failed ? 'bad' : 'ok');
+  msg(summary, failed ? 'warn' : 'ok');
+  if (ok || skipped) {                      // 저장한 앨범을 바로 열어 태그·커버를 이어서 손볼 수 있게
+    if (!failed) $('#cddlg').close();
+    $('#root').value = s.dir;
+    if (await scan()) msg(`${summary} ${t('cd_opened')}`, failed ? 'warn' : 'ok');
+  }
+}
+$('#ripbtn').onclick = () => { $('#cddlg').showModal(); if (!C.running) cdRefresh(); };
+$('#cdrefresh').onclick = cdRefresh;
+$('#cdfind').onclick = () => cdFindCover(true);
+$('#cdrel').onchange = e => { C.token++; cdUse(+e.target.value); cdSetArt(); cdFindCover(false); };
+$('#cdtracks').onchange = cdButtons;
+$('#cdclose').onclick = () => C.running ? post('/api/cd/cancel', {}).catch(() => {}) : $('#cddlg').close();
+$('#cddlg').addEventListener('cancel', e => { if (C.running) e.preventDefault(); });      // 읽는 중 Esc로 닫히지 않게
+$('#cdgo').onclick = async () => {
+  const tracks = cdRows().filter(tr => tr.querySelector('[data-cdsel]').checked)
+    .map(tr => ({ no: +tr.dataset.no, title: tr.querySelector('[data-cd=title]').value, artist: tr.querySelector('[data-cd=artist]').value }));
+  const out_dir = $('#cdout').value.trim(), method = $('#cdmethod').value, album = cdAlbum();
+  C.running = true; C.token++; cdButtons();
+  let cover_id = null;
+  try {
+    if ($('#cdusecover').checked && C.art) { cdSay(t('cover_downloading')); cover_id = (await post('/api/cover/fetch', { url: C.art })).id; }
+    await post('/api/cd/rip', { tracks, out_dir, method, album, cover_id });
+    localStorage.ripDir = out_dir;
+    cdRows().forEach(tr => { tr.querySelector('.st').textContent = ''; });
+    cdSay(t('cd_ripping')); cdPoll();
+  } catch (e) { C.running = false; cdButtons(); cdSay(t('cd_failed', { e: e.message }), 'bad'); }
 };
 
 applyI18n(); render();

@@ -19,6 +19,7 @@ import uuid
 import webbrowser
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
@@ -29,12 +30,15 @@ from mutagen.id3 import APIC, ID3, ID3NoHeaderError, TALB, TCON, TIT2, TPE1, TPE
 from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4, MP4Cover
 
+import disc
 import match
 
 os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")
 
 APP_NAME = "RipShelf Converter"
 USER_AGENT = "RipShelfConverter"
+MB_AGENT = "RipShelfConverter/1.0 ( https://github.com/RangeAreaScent/ripshelf-converter )"   # MusicBrainz는 연락처를 요구한다
+RIP_DIR = "~/Music/RipShelf"
 HOST, PORT = "127.0.0.1", int(os.environ.get("PORT", 8765))
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOKEN = secrets.token_urlsafe(16)    # 실행할 때마다 새로 만드는 접속 열쇠. 이 앱이 연 화면만 API를 쓸 수 있다
@@ -417,6 +421,150 @@ def convert_one(root, src, out_dir, preset, declip):
             "scale_db": round(20 * math.log10(scale), 2), "peak_db": peak, "warn": warn}
 
 
+# ============================================================ CD 리핑
+DISC = None                              # 마지막으로 찾은 디스크 (읽는 동안에는 마운트를 풀어서 다시 찾을 수 없다)
+RIP = {"running": False, "cancel": False, "process": None, "thread": None, "current": 0, "results": [], "dir": ""}
+RIP_LOCK = threading.Lock()
+
+
+def watch_reader(p):
+    RIP["process"] = p
+    if RIP["cancel"]:       # 프로세스가 뜨기 직전에 중단을 누른 경우
+        p.kill()
+
+
+def stop_rip(wait=0):
+    """리핑 중단. 앱을 끌 때는 wait을 줘서, 읽기 프로그램이 남거나 디스크가 마운트 해제된 채로 남지 않게 기다린다."""
+    RIP["cancel"] = True
+    p = RIP["process"]
+    if p and p.poll() is None:
+        p.kill()
+    if wait and RIP["thread"]:
+        RIP["thread"].join(wait)
+
+
+def rip_one(cd, track, album_dir, method, tags, cover):
+    """트랙 하나를 읽어 태그·커버가 든 ALAC(.m4a)로 저장한다. 이미 있는 파일은 덮어쓰지 않는다."""
+    number = f"{track['no']:02d}"
+    if tags.get("disc"):
+        number = f"{tags['disc']}-{number}"
+    name = safe_name(f"{number} {tags.get('title') or 'Track ' + str(track['no'])}")
+    dst = os.path.join(album_dir, name + ".m4a")
+    if os.path.exists(dst):
+        return {"skipped": True, "path": dst}
+    os.makedirs(album_dir, exist_ok=True)
+    part = dst + ".part"
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, "track.wav")
+            disc.read_track(cd, track, wav, method, on_process=watch_reader)
+            if RIP["cancel"]:
+                raise RuntimeError(tr("Stopped", "중단됨"))
+            run_ok(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", wav, "-c:a", "alac", "-f", "ipod", part])
+        write_easy(part, tags)
+        if cover:
+            write_m4a_cover(part, cover)
+        os.replace(part, dst)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    return {"path": dst}
+
+
+def rip_job(cd, items, album_dir, method, cover):
+    try:
+        if method == "paranoia":
+            disc.unmount(cd)
+        for track, tags in items:
+            if RIP["cancel"]:
+                break
+            RIP["current"] = track["no"]
+            try:
+                RIP["results"].append({"no": track["no"], "ok": True, **rip_one(cd, track, album_dir, method, tags, cover)})
+            except Exception as e:
+                if not RIP["cancel"]:
+                    RIP["results"].append({"no": track["no"], "ok": False, "error": str(e)})
+    except Exception as e:          # 마운트를 못 푼 경우 등: 아무 곡도 읽지 못했다
+        RIP["results"] += [{"no": t["no"], "ok": False, "error": str(e)} for t, _ in items]
+    finally:
+        if method == "paranoia":
+            disc.mount(cd)
+        RIP.update(running=False, current=0, process=None)
+
+
+def api_cd(q, body):
+    global DISC
+    if not RIP["running"]:
+        DISC = disc.find_disc()
+    found = DISC and {"tracks": [{"no": t["no"], "length": t["sectors"] / 75} for t in DISC["tracks"] if t["audio"]]}
+    return {"disc": found, "paranoia": disc.has_paranoia(), "out": os.path.expanduser(RIP_DIR), "running": RIP["running"]}
+
+
+def api_cd_lookup(q, body):
+    if not DISC:
+        raise ValueError(tr("No audio CD found", "오디오 CD가 없어요"))
+    did = disc.disc_id(DISC)
+    url = f"https://musicbrainz.org/ws/2/discid/{did}?" + urlencode(
+        {"toc": disc.toc_param(DISC), "fmt": "json", "inc": "artist-credits recordings", "cdstubs": "no"})
+    try:
+        data = http_json(url, MB_AGENT)
+    except HTTPError as e:
+        if e.code != 404:       # 404: 이 디스크를 모름
+            raise
+        data = {}
+    return {"releases": disc.releases(data, did, sum(t["audio"] for t in DISC["tracks"]))[:8]}
+
+
+def api_cd_rip(q, body):
+    """고른 트랙을 뒤에서 차례로 읽는다. 진행 상황은 /api/cd/status. (요청 하나로 기다리면 몇 분씩 걸려 화면이 끊는다)"""
+    req = json.loads(body)
+    method = req.get("method")
+    if method not in ("paranoia", "copy"):
+        raise ValueError(tr("Unknown reading method", "알 수 없는 읽기 방식"))
+    if method == "paranoia" and not disc.has_paranoia():
+        raise ValueError(tr("cd-paranoia is not installed: brew install libcdio-paranoia", "cd-paranoia가 없어요: brew install libcdio-paranoia"))
+    out = os.path.expanduser(req.get("out_dir", ""))
+    if not os.path.isabs(out):
+        raise ValueError(tr("Enter the full path of the save folder", "저장 폴더는 전체 경로로 입력하세요"))
+    cover = None
+    if req.get("cover_id"):
+        cover = COVERS.get(req["cover_id"])
+        if cover is None:
+            raise ValueError(tr("The staged cover expired. Pick it again", "커버 임시 데이터가 만료됨. 다시 선택하세요"))
+    with RIP_LOCK:
+        if RIP["running"]:
+            raise ValueError(tr("A rip is already running", "이미 리핑 중이에요"))
+        if not DISC:
+            raise ValueError(tr("No audio CD found", "오디오 CD가 없어요"))
+        audio = {t["no"]: t for t in DISC["tracks"] if t["audio"]}
+        album = {k: str(req["album"].get(k, "")).strip() for k in ("album", "albumartist", "year", "genre", "disc")}
+        items = []
+        for it in req["tracks"]:
+            no = int(it["no"])
+            tags = {**album, "track": str(no), "title": str(it.get("title", "")).strip(),
+                    "artist": str(it.get("artist", "")).strip() or album["albumartist"]}
+            tags["year"] = tags["year"][:4]
+            if not tags["disc"].isdigit():
+                tags["disc"] = ""
+            items.append((audio[no], tags))
+        if not items:
+            raise ValueError(tr("Select at least one track", "곡을 하나 이상 고르세요"))
+        album_dir = os.path.join(out, safe_name(album["albumartist"]) or "Unknown Artist", safe_name(album["album"]) or "Unknown Album")
+        RIP.update(running=True, cancel=False, process=None, current=0, results=[], dir=album_dir)
+    RIP["thread"] = threading.Thread(target=rip_job, args=(DISC, items, album_dir, method, cover), daemon=True)
+    RIP["thread"].start()
+    return {"dir": album_dir}
+
+
+def api_cd_status(q, body):
+    return {k: RIP[k] for k in ("running", "current", "results", "dir")}
+
+
+def api_cd_cancel(q, body):
+    stop_rip()
+    return {}
+
+
 # ============================================================ API
 def real_root(path):
     rp = os.path.realpath(path)
@@ -495,7 +643,7 @@ def api_convert(q, body):
 
 
 # --- 앨범 정보 가져오기 (iTunes + Deezer, 둘 다 키 불필요). 자동 적용은 하지 않고 후보/트랙 목록만 돌려준다 ---
-RATE = {"itunes.apple.com": (18, 60), "api.deezer.com": (45, 5)}   # (요청 수, 초). iTunes 공식 '분당 약 20회', Deezer 5초 50회
+RATE = {"itunes.apple.com": (18, 60), "api.deezer.com": (45, 5), "musicbrainz.org": (1, 1.1)}   # (요청 수, 초). iTunes 공식 '분당 약 20회', Deezer 5초 50회, MusicBrainz 초당 1회
 CALLS = {h: deque() for h in RATE}
 RATE_LOCK = threading.Lock()
 
@@ -518,11 +666,11 @@ def throttle(host):
 CACHE = {}      # 같은 검색을 다시 해도 요청 제한을 쓰지 않게 (앱을 켜 둔 동안만)
 
 
-def http_json(url):
+def http_json(url, agent=USER_AGENT):
     if url in CACHE:
         return CACHE[url]
     throttle(urlparse(url).hostname)
-    with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), timeout=10, context=SSL_CTX) as r:
+    with urlopen(Request(url, headers={"User-Agent": agent}), timeout=10, context=SSL_CTX) as r:
         res = json.loads(r.read())
     if "error" in res:      # Deezer는 제한 초과 등을 200 + error로 알려 준다
         raise RuntimeError(res["error"].get("message", res["error"]))
@@ -620,12 +768,16 @@ def api_album_match(q, body):
 BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')     # FAT32(휴대용 플레이어)에서도 안전하도록 금지 문자 제외
 
 
+def safe_name(text):
+    base = unicodedata.normalize("NFC", BAD_NAME.sub("_", text))
+    return re.sub(r"\s+", " ", base).strip(" .")[:150]
+
+
 def rename_item(root, it, dry, seen):
     path = it["path"]
     if not inside(path, root):
         raise PermissionError(tr("Path not allowed", "허용되지 않은 경로"))
-    base = unicodedata.normalize("NFC", BAD_NAME.sub("_", it["base"]))
-    base = re.sub(r"\s+", " ", base).strip(" .")[:150]
+    base = safe_name(it["base"])
     if not base:
         raise ValueError(tr("The new name is empty", "새 이름이 비어 있음"))
     new = os.path.join(os.path.dirname(path), base + os.path.splitext(path)[1])
@@ -688,7 +840,9 @@ ROUTES = {("POST", "/api/unsaved"): api_unsaved, ("GET", "/api/scan"): api_scan,
           ("POST", "/api/convert"): api_convert,
           ("GET", "/api/album/search"): api_album_search, ("GET", "/api/album/tracks"): api_album_tracks,
           ("POST", "/api/rename"): api_rename, ("POST", "/api/album/match"): api_album_match,
-          ("GET", "/api/status"): api_status}
+          ("GET", "/api/status"): api_status,
+          ("GET", "/api/cd"): api_cd, ("POST", "/api/cd/lookup"): api_cd_lookup, ("POST", "/api/cd/rip"): api_cd_rip,
+          ("GET", "/api/cd/status"): api_cd_status, ("POST", "/api/cd/cancel"): api_cd_cancel}
 
 
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8")}
@@ -827,7 +981,15 @@ def run_window(srv, url):
 
     global ON_UNSAVED
     ON_UNSAVED = set_unsaved
+    try:    # ⌘Q는 webview.start로 돌아오지 않고 프로세스가 끝난다 → 끝나기 직전 알림에서 리핑을 정리
+        from AppKit import NSApplicationWillTerminateNotification
+        from Foundation import NSNotificationCenter
+        NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
+            NSApplicationWillTerminateNotification, None, None, lambda _: stop_rip(wait=10))
+    except Exception:
+        pass
     webview.start(bind, private_mode=False)     # False: 창을 닫아도 마지막 폴더 같은 설정(localStorage) 유지
+    stop_rip(wait=10)
     srv.shutdown()
     return True
 
@@ -856,6 +1018,7 @@ def main():
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    stop_rip(wait=10)
 
 
 if __name__ == "__main__":

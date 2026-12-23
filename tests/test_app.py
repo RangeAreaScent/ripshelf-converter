@@ -8,11 +8,14 @@ import base64
 import hashlib
 import json
 import os
+import plistlib
+import random
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
@@ -21,6 +24,7 @@ from urllib.request import Request, urlopen
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import app                                                  # noqa: E402
+import disc                                                 # noqa: E402
 import match                                                # noqa: E402
 import mutagen                                              # noqa: E402
 from mutagen.flac import FLAC, Picture                      # noqa: E402
@@ -47,7 +51,9 @@ def pcm(path):
                           check=True, capture_output=True).stdout
 
 
-class AppTest(unittest.TestCase):
+class ServerTest(unittest.TestCase):
+    """실제 HTTP 처리기를 띄운 시험의 바탕."""
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp()
@@ -99,6 +105,8 @@ class AppTest(unittest.TestCase):
         return self.call("/api/convert", {"root": self.lib, "path": f"{self.lib}/{rel}",
                                           "out_dir": self.out if out is None else out, "preset": preset})
 
+
+class AppTest(ServerTest):
     # ---- access control
     def test_api_needs_the_token(self):
         self.assertEqual(self.call("/api/status", token=False)[0], 403)
@@ -245,6 +253,160 @@ class AppTest(unittest.TestCase):
             other.server_close()
         finally:
             app.PORT = old
+
+
+def toc_plist(starts, leadout, extra_session=False):
+    """macOS가 오디오 CD에 넣어 주는 .TOC.plist 모양."""
+    tracks = [{"Point": n, "Start Block": s, "Data": False, "Session Number": 1} for n, s in enumerate(starts, 1)]
+    sessions = [{"Session Number": 1, "Leadout Block": leadout, "Track Array": tracks}]
+    if extra_session:       # CD-Extra: 두 번째 세션의 데이터 트랙
+        sessions.append({"Session Number": 2, "Leadout Block": leadout + 20000,
+                         "Track Array": [{"Point": len(starts) + 1, "Start Block": leadout + 11400, "Data": True}]})
+    return plistlib.dumps({"Sessions": sessions})
+
+
+class DiscTest(unittest.TestCase):
+    def test_disc_id_matches_the_musicbrainz_example(self):
+        toc = disc.parse_toc(toc_plist([150, 15363, 32314, 46592, 63414, 80489], 95462))
+        self.assertEqual(disc.disc_id(toc), "49HHV7Eb8UKF3aQiNmu1GR8vKTY-")
+        self.assertEqual(disc.toc_param(toc), "1 6 95462 150 15363 32314 46592 63414 80489")
+
+    def test_data_session_is_left_out(self):
+        toc = disc.parse_toc(toc_plist([150, 14109], 33586, extra_session=True))
+        self.assertEqual([t["no"] for t in toc["tracks"]], [1, 2])
+        self.assertEqual((toc["last"], toc["leadout"], toc["tracks"][1]["sectors"]), (2, 33586, 33586 - 14109))
+
+    def test_releases_pick_the_matching_disc(self):
+        credit = [{"name": "A", "joinphrase": " & "}, {"name": "B"}]
+        track = {"position": 1, "title": "Second disc song", "artist-credit": credit}
+        data = {"releases": [{"title": "Double", "date": "1999-05-01", "artist-credit": credit, "media": [
+            {"position": 1, "track-count": 1, "discs": [{"id": "other"}], "tracks": []},
+            {"position": 2, "track-count": 1, "discs": [{"id": "mine"}], "tracks": [track]}]}]}
+        r = disc.releases(data, "mine", 1)[0]
+        self.assertEqual((r["artist"], r["year"], r["disc"], r["discs"], r["tracks"][0]["title"]),
+                         ("A & B", "1999", 2, 2, "Second disc song"))
+
+
+class RipTest(ServerTest):
+    """드라이브 없이: 가짜 CD 볼륨(복사 방식)과 BIN/CUE 디스크 이미지(cd-paranoia)."""
+    SECTORS = 300
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        size = 2352 * cls.SECTORS
+        noise = random.Random(7).randbytes(size * 3)        # 흔한 반복 음은 지터 보정이 헷갈린다
+        cls.pcm = [noise[i * size:(i + 1) * size] for i in range(3)]
+        cls.volume = f"{cls.tmp}/Volumes/Audio CD"
+        os.makedirs(cls.volume)
+        with open(f"{cls.volume}/.TOC.plist", "wb") as f:
+            f.write(toc_plist([150 + cls.SECTORS * i for i in range(3)], 150 + cls.SECTORS * 3))
+        for n, data in enumerate(cls.pcm, 1):
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", "44100", "-ac", "2", "-i", "pipe:0",
+                            f"{cls.volume}/{n} Audio Track.aiff"], input=data, check=True)
+        with open(f"{cls.tmp}/cd.bin", "wb") as f:
+            f.write(noise)
+        with open(f"{cls.tmp}/cd.cue", "w") as f:
+            f.write('FILE "cd.bin" BINARY\n' + "".join(f"  TRACK 0{n} AUDIO\n    INDEX 01 00:{(n - 1) * 4:02d}:00\n" for n in (1, 2, 3)))
+        cls.saved = disc.VOLUMES, disc.device_of, disc.unmount, disc.mount
+        disc.VOLUMES, disc.device_of = f"{cls.tmp}/Volumes", lambda volume: f"{cls.tmp}/cd.cue"
+        disc.unmount = disc.mount = lambda d: None          # 진짜 diskutil은 부르지 않는다
+
+    @classmethod
+    def tearDownClass(cls):
+        disc.VOLUMES, disc.device_of, disc.unmount, disc.mount = cls.saved
+        super().tearDownClass()
+
+    def rip(self, method, out=None, **extra):
+        self.assertEqual(self.call("/api/cd")[0], 200)
+        body = {"method": method, "out_dir": self.out if out is None else out,
+                "album": {"album": "Night/Ferry", "albumartist": "The Band", "year": "2004-05-01", "genre": "Indie", "disc": ""},
+                "tracks": [{"no": 1, "title": "One?", "artist": ""}, {"no": 3, "title": "", "artist": "Guest"}], **extra}
+        status, res = self.call("/api/cd/rip", body)
+        if status != 200:
+            return status, res
+        for _ in range(600):
+            state = self.call("/api/cd/status")[1]
+            if not state["running"]:
+                return status, state
+            time.sleep(0.1)
+        self.fail("rip did not finish")
+
+    def check_rip(self, method):
+        cover = self.call("/api/cover/upload", self.cover)[1]["id"]
+        status, state = self.rip(method, cover_id=cover)
+        self.assertEqual(status, 200, state)
+        self.assertEqual([r["ok"] for r in state["results"]], [True, True], state)
+        self.assertEqual(state["dir"], f"{self.out}/The Band/Night_Ferry")
+        self.assertEqual(sorted(os.listdir(state["dir"])), ["01 One_.m4a", "03 Track 3.m4a"])
+        for name, data in (("01 One_.m4a", self.pcm[0]), ("03 Track 3.m4a", self.pcm[2])):
+            path = f"{state['dir']}/{name}"
+            decoded = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", "0:a", "-f", "s16le", "-"],
+                                     check=True, capture_output=True).stdout
+            self.assertEqual(decoded, data, name)           # 디스크의 샘플과 한 바이트도 다르지 않다
+            self.assertEqual(MP4(path).info.codec, "alac")
+            self.assertTrue(app.get_cover(path))
+        tags = app.read_tags(f"{state['dir']}/03 Track 3.m4a")
+        self.assertEqual((tags["artist"], tags["albumartist"], tags["track"], tags["year"]), ("Guest", "The Band", "3", "2004"))
+        self.assertEqual([r["skipped"] for r in self.rip(method)[1]["results"]], [True, True])
+
+    def test_disc_is_listed(self):
+        res = self.call("/api/cd")[1]
+        self.assertEqual([t["length"] for t in res["disc"]["tracks"]], [4.0, 4.0, 4.0])
+
+    def test_copy_rip_is_bit_exact_and_tagged(self):
+        self.check_rip("copy")
+
+    @unittest.skipUnless(shutil.which("cd-paranoia"), "cd-paranoia is not installed")
+    def test_paranoia_rip_is_bit_exact_and_tagged(self):
+        self.check_rip("paranoia")
+
+    def test_lookup_sends_disc_id_and_toc(self):
+        self.call("/api/cd")
+        seen, real = [], app.http_json
+        app.http_json = lambda url, agent=None: seen.append((url, agent)) or {"releases": []}
+        try:
+            self.assertEqual(self.call("/api/cd/lookup", {})[1], {"releases": []})
+        finally:
+            app.http_json = real
+        self.assertIn("/ws/2/discid/", seen[0][0])
+        self.assertIn("toc=1+3+1050+150+450+750", seen[0][0])
+        self.assertEqual(seen[0][1], app.MB_AGENT)
+
+    def test_bad_requests(self):
+        self.assertEqual(self.rip("copy", out="relative")[0], 400)
+        self.assertEqual(self.rip("magic")[0], 400)
+
+    def test_stop_kills_the_reader_and_waits(self):
+        real = disc.read_track
+
+        def slow(cd, track, wav, method, on_process):
+            p = subprocess.Popen(["sleep", "30"])
+            on_process(p)
+            p.wait()
+        disc.read_track = slow
+        try:
+            self.call("/api/cd")
+            body = {"method": "copy", "out_dir": f"{self.tmp}/stopped", "album": {"album": "Stop"}, "tracks": [{"no": 1}, {"no": 2}]}
+            self.assertEqual(self.call("/api/cd/rip", body)[0], 200)
+            started = time.time()
+            app.stop_rip(wait=10)
+            self.assertLess(time.time() - started, 5)
+            self.assertFalse(app.RIP["running"])
+            self.assertEqual(app.RIP["results"], [])
+        finally:
+            disc.read_track = real
+
+    def test_short_read_is_not_saved(self):
+        short = f"{self.volume}/2 Audio Track.aiff"
+        shutil.copy(short, f"{self.tmp}/keep.aiff")
+        try:
+            ffmpeg("-f", "s16le", "-ar", "44100", "-ac", "2", "-i", f"{self.tmp}/cd.bin", "-t", "1", short)
+            _, state = self.rip("copy", tracks=[{"no": 2, "title": "Cut"}])
+            self.assertFalse(state["results"][0]["ok"], state)
+            self.assertFalse(os.path.exists(f"{state['dir']}/02 Cut.m4a"))
+        finally:
+            shutil.move(f"{self.tmp}/keep.aiff", short)
 
 
 class MatchTest(unittest.TestCase):

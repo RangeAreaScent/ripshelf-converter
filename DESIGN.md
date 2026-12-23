@@ -59,7 +59,7 @@ AAC(.m4a) 경로 (2026-12-21 추가)
 
 ## 6. 만들 기능 (v1) — 구현됨
 폴더 스캔 → 태그 표/일괄 편집 → 한글 깨짐 복구 → 파일명→태그 → 커버(파일 드롭/iTunes 검색) → MP3/AAC 변환(위 파이프라인).
-CD 리핑, 노멀라이즈, 갭리스 편집은 v1 제외. 설치: `bash setup.command`, 실행: `RipShelf Converter.app` 또는 `run.command`.
+노멀라이즈, 갭리스 편집은 v1 제외 (CD 리핑은 8장에서 추가). 설치: `bash setup.command`, 실행: `RipShelf Converter.app` 또는 `run.command`.
 
 구현 중 확인된 것
 - 태그 쓰기: `ID3(path)`는 v2가 없으면 ID3v1을 읽고, v2.3 저장 시 UTF-8 프레임은 자동으로 UTF-16이 된다(mutagen 소스 확인). 단 `update_to_v23()`을 불러야 연도가 TYER로 기록된다. 바꾸지 않은 프레임은 원래 인코딩 그대로 둔다(깨진 latin-1 바이트를 UTF-16으로 굳히지 않기 위해).
@@ -108,3 +108,17 @@ CD 리핑, 노멀라이즈, 갭리스 편집은 v1 제외. 설치: `bash setup.c
 - 회귀 시험: `tests/test_app.py` (실제 HTTP 처리기 + 생성한 작은 음원, 네트워크 없음).
 - 라이선스 GPL-3.0-or-later: 태그 처리에 쓰는 mutagen이 GPL-2.0-or-later다.
 - 주의: iTunes Search API의 앨범아트는 약관상 스토어 홍보 용도다. README에 알려 두었다.
+
+## 8. CD 리핑 (2026-12-23)
+흐름: 디스크 읽기 → MusicBrainz로 식별 → 이름·커버 확인 → ALAC(.m4a)로 저장 → 저장한 앨범 열기. 코드는 `disc.py`(읽기·식별)와 `app.py`의 'CD 리핑' 부분.
+
+| 결정 | 이유 | 근거 |
+|---|---|---|
+| 목차는 볼륨의 `.TOC.plist`에서 읽는다. 블록 번호에 150 프레임이 이미 포함돼 있고, 두 번째 세션(CD-Extra의 데이터)은 버린다 | 드라이브를 직접 열지 않아도 된다 | [amped](https://github.com/hanskokx/amped/pull/149), [tune-server](https://github.com/renesenses/tune-server-rust/pull/5052) |
+| 식별은 MusicBrainz 디스크 ID + `toc=` 근사 검색. 초당 1회, User-Agent에 저장소 주소 | 키가 필요 없고 연락처를 요구한다 | [디스크 ID 계산](https://musicbrainz.org/doc/Disc_ID_Calculation), [API](https://musicbrainz.org/doc/MusicBrainz_API). 문서의 예시 음반으로 ID와 실제 응답 확인 |
+| 읽기 기본은 `cd-paranoia -X` (못 읽은 부분이 있으면 실패). 장치는 `/dev/rdiskN`, 읽는 동안 마운트 해제 | libcdio macOS 드라이버는 `r`을 떼고 IOKit에서 찾는다 | [osx.c](https://github.com/libcdio/libcdio/blob/master/lib/driver/osx.c) |
+| 대체 방식: macOS가 보여 주는 AIFF를 복사 | cd-paranoia가 없거나 드라이브에서 안 될 때 | — |
+| 읽은 길이가 목차와 다르면 저장하지 않음 | 잘린 파일 방지 | — |
+| AccurateRip·두 번 읽기 비교 없음, 드라이브 읽기 오프셋 보정 없음 | AccurateRip DB는 [사전 동의](http://www.accuraterip.com/3rdparty-access.htm)가 필요. 검증은 이번 범위에서 뺌 | — |
+
+**실제 드라이브로는 아직 시험하지 않았다.** 확인한 것: BIN/CUE 디스크 이미지를 cd-paranoia로, 가짜 CD 볼륨을 복사 방식으로 읽어 샘플이 원본과 바이트 단위로 같은지, 태그·커버, 중단·종료 때 읽기 프로세스가 끝나고 다시 마운트하는지. 드라이브를 연결하면 확인할 것: `.TOC.plist` 모양, 마운트 해제와 `/dev/rdiskN` 읽기, 읽기 속도.
