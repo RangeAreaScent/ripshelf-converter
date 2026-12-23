@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.app/
+.claude/
+.backup/
+.DS_Store

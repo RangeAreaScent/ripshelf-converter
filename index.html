@@ -1,0 +1,1000 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RipShelf Converter</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:#f5f4f8;--panel:#fff;--line:#e2e0e9;--text:#1d1b24;--sub:#6b6877;--accent:#6a4bd6;--on-accent:#fff;--soft:#efebfd;--warn:#8f5500;--warn-soft:#fcefd8;--ok:#1b7a3a;--ok-soft:#e1f3e6;--bad:#c02a2a;--dirty:#ffefa8}
+@media(prefers-color-scheme:dark){:root{--bg:#18171d;--panel:#222128;--line:#37353f;--text:#f2f0f7;--sub:#a3a0ae;--accent:#a78fff;--on-accent:#1a1230;--soft:#322b50;--warn:#f0ad4e;--warn-soft:#43351c;--ok:#66cc86;--ok-soft:#1f3a29;--bad:#ff7d7d;--dirty:#534717}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;height:100vh;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;font:13px/1.45 -apple-system,"Apple SD Gothic Neo",system-ui,sans-serif;background:var(--bg);color:var(--text)}
+button,input,select{font:inherit;color:inherit}
+button{padding:5px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input[type=text],select{padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+header,.bar{display:flex;gap:8px;align-items:center;padding:9px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:15px;margin:0 10px 0 0;white-space:nowrap}
+header h1::before{content:"♫";color:var(--accent);margin-right:6px}
+#root{flex:1;min-width:160px}
+.bar{flex-wrap:wrap}
+.grow{flex:1}
+.sub{color:var(--sub)}
+.menu{position:relative}
+.menu>div{position:absolute;top:calc(100% + 4px);left:0;z-index:20;display:flex;flex-direction:column;min-width:260px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 30px #0004}
+.menu>div button{border:0;text-align:left;background:none}
+.menu>div button:hover{background:var(--soft)}
+.menu>div hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
+
+main{display:grid;grid-template-columns:212px minmax(0,1fr) 256px;min-height:0}
+#shelf{overflow:auto;border-right:1px solid var(--line);padding:8px}
+#shelf h2{font-size:13px;margin:4px 6px 8px}
+.album{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center;width:100%;padding:6px;border-color:transparent;background:none;text-align:left;white-space:normal}
+.album.all{grid-template-columns:1fr;padding:7px 8px;font-weight:600}
+.album.on{background:var(--soft)}
+.thumb,.disc{display:block;width:44px;height:44px;flex:none}
+.thumb img{width:100%;height:100%;object-fit:cover;border-radius:4px;display:block}
+/* 커버가 없는 앨범은 빈 CD 모양 */
+.thumb:empty,.disc{border-radius:50%;background:radial-gradient(circle,var(--bg) 0 11%,var(--sub) 12% 14%,var(--line) 15% 30%,var(--soft) 31% 68%,var(--line) 69%)}
+.meta{display:flex;flex-direction:column;min-width:0;line-height:1.3}
+.meta b,.meta .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chip{font-size:10.5px;padding:0 5px;border-radius:4px;background:var(--warn-soft);color:var(--warn)}
+.chip.edited{background:var(--dirty);color:var(--text)}
+
+.tablewrap{overflow:auto;background:var(--panel);position:relative}
+#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:24px}
+#empty .disc{width:96px;height:96px}
+#empty h2{margin:6px 0 0;font-size:18px}
+#tracks{border-collapse:collapse;width:100%;min-width:870px;table-layout:fixed;font-variant-numeric:tabular-nums}
+#tracks th{position:sticky;top:0;z-index:1;background:var(--panel);text-align:left;font-weight:600;font-size:12px;color:var(--sub);padding:7px 4px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tbody td{border-bottom:1px solid var(--line);padding:0 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none;-webkit-user-select:none}
+#tbody tr.sel td{background:var(--soft)}
+#tbody input:not([type=checkbox]){width:100%;border:0;background:transparent;padding:6px 5px;outline-offset:-2px;text-overflow:ellipsis;user-select:text;-webkit-user-select:text}
+#tbody input.dirty{background:var(--dirty)}
+#tbody input[data-k=year],#tbody input[data-k=track],#tbody input[data-k=disc]{padding-left:2px;padding-right:2px}   /* 좁은 숫자 칸에서 1999, 3/12가 잘리지 않게 */
+#tbody input[readonly]{color:var(--sub)}
+#tbody td.file{padding:0 6px}
+#tbody td.fmt,#tbody td.cv{color:var(--sub);padding:0 4px;font-size:12px}
+#tbody td.ck,#tracks th.ck{text-align:center;padding:0}
+.warn{color:var(--warn)}.bad{color:var(--bad)}.ok{color:var(--ok)}.pend{color:var(--accent)}
+
+aside{overflow:auto;padding:12px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:18px}
+aside h2{font-size:13px;margin:0 0 8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.grid2 label{display:flex;flex-direction:column;font-size:11.5px;color:var(--sub)}
+.grid2 label.wide{grid-column:1/-1}
+.grid2 input{width:100%;min-width:0;color:var(--text)}
+.row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center}
+.row.end{justify-content:flex-end}
+.dropzone{border:1.5px dashed var(--line);border-radius:8px;aspect-ratio:1;max-height:240px;width:100%;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--sub);cursor:pointer;overflow:hidden;padding:4px}
+.dropzone.over{border-color:var(--accent);background:var(--soft)}
+.dropzone img{max-width:100%;max-height:100%;display:block}
+.results{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.results button{padding:3px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;line-height:1.2;white-space:normal;overflow:hidden}
+.results img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px}
+#status{padding:6px 14px;border-top:1px solid var(--line);background:var(--panel);min-height:31px}
+.note{font-size:12px;color:var(--sub);margin:6px 0}
+
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);padding:16px 18px;width:min(600px,92vw)}
+dialog::backdrop{background:#0007}
+dialog h3{margin:0 0 10px;font-size:16px}
+dialog.wide{width:min(780px,94vw)}
+dialog .form{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:center;margin-bottom:10px}
+.cands{display:flex;flex-direction:column;gap:4px;max-height:190px;overflow:auto;margin:8px 0}
+.cands button{display:flex;gap:10px;align-items:center;text-align:left;padding:4px 8px;white-space:normal}
+.cands button.on{border-color:var(--accent);background:var(--soft)}
+.cands img{width:40px;height:40px;border-radius:4px;object-fit:cover}
+.cands .src{margin-left:auto;font-size:11px;color:var(--sub)}
+.plist{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:8px 0}
+.plist table{border-collapse:collapse;width:100%;font-size:12px}
+.plist td{padding:3px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.checks{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12.5px;margin:8px 0;align-items:center}
+.checks label{display:flex;gap:4px;align-items:center}
+#clog{max-height:240px;overflow:auto;margin:10px 0 0;padding:0;list-style:none;font-size:12px;border-top:1px solid var(--line)}
+#clog li{padding:3px 0;border-bottom:1px solid var(--line)}
+
+/* 일괄 찾기: 앨범마다 '지금 → 새 것'을 나란히 */
+#bdlg{width:min(880px,96vw);height:min(780px,92vh);max-height:92vh;padding:0;overflow:hidden}
+#bdlg[open]{display:flex;flex-direction:column}
+.bhead,.bfoot{padding:14px 18px;border-bottom:1px solid var(--line)}
+.bfoot{border-bottom:0;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center}
+.bfoot span{flex:1}
+.bhead h3{margin-bottom:4px}
+#blist{flex:1;overflow:auto;padding:0 18px}
+.card{display:grid;grid-template-columns:20px 84px 20px 84px minmax(0,1fr);gap:10px;padding:14px 0;border-bottom:1px solid var(--line);align-items:start}
+.card>input{margin-top:34px}
+.card .art{width:84px;height:84px}
+.card .art img{width:100%;height:100%;object-fit:cover;border-radius:6px;display:block}
+.card .art.disc{width:84px;height:84px}
+.card .to{align-self:center;justify-self:center;color:var(--sub);margin-bottom:auto;margin-top:30px}
+.card h4{margin:0;font-size:14px;overflow-wrap:anywhere}
+.card p{margin:3px 0;overflow-wrap:anywhere}
+.card select{max-width:100%;margin-top:4px}
+.card summary{cursor:pointer;color:var(--accent);margin-top:4px;font-size:12px}
+.badge{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:5px;margin-right:6px}
+.badge.strong{background:var(--ok-soft);color:var(--ok)}
+.badge.review{background:var(--warn-soft);color:var(--warn)}
+.badge.none{background:var(--line)}
+
+#veil{position:fixed;inset:8px;z-index:50;display:flex;align-items:center;justify-content:center;border:3px dashed var(--accent);border-radius:14px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);font-size:20px;font-weight:600;pointer-events:none}
+</style>
+</head>
+<body>
+<header>
+  <h1 data-i18n="app"></h1>
+  <input id="root" type="text" data-i18n-ph="root_ph" spellcheck="false">
+  <button id="pick" data-i18n="choose"></button>
+  <button id="scan" data-i18n="scan"></button>
+  <button id="settings" data-i18n="settings"></button>
+</header>
+
+<div class="bar">
+  <button id="batch" data-i18n="batch_btn" data-i18n-title="batch_tip"></button>
+  <button id="lookup" data-i18n="find_btn"></button>
+  <div class="menu">
+    <button id="toolsbtn" aria-haspopup="true" aria-expanded="false"><span data-i18n="tools"></span> ▾</button>
+    <div id="tools" hidden>
+      <button data-fix="euc-kr" data-i18n="fix_ko"></button>
+      <button data-fix="shift_jis" data-i18n="fix_ja"></button>
+      <hr>
+      <button id="fromname" data-i18n="from_name"></button>
+      <button id="toname" data-i18n="rename"></button>
+      <button id="autotrack" data-i18n="number"></button>
+    </div>
+  </div>
+  <span id="count" class="sub"></span>
+  <span class="grow"></span>
+  <button id="revert" data-i18n="revert" disabled></button>
+  <button id="save" data-i18n="save" disabled></button>
+  <button id="convert" data-i18n="convert"></button>
+</div>
+
+<main>
+  <nav id="shelf"><h2 data-i18n="albums"></h2><div id="albums"></div></nav>
+  <div class="tablewrap">
+    <table id="tracks">
+      <colgroup><col style="width:28px"><col style="width:16%"><col><col style="width:12%"><col style="width:12%"><col style="width:11%"><col style="width:46px"><col style="width:36px"><col style="width:46px"><col style="width:50px"><col style="width:56px"><col style="width:34px"></colgroup>
+      <thead><tr>
+        <th class="ck"><input id="all" type="checkbox" data-i18n-title="select_all"></th><th data-i18n="col_file"></th>
+        <th data-i18n="col_title"></th><th data-i18n="col_artist"></th><th data-i18n="col_album"></th><th data-i18n="col_albumartist"></th><th data-i18n="col_year"></th><th data-i18n="col_track"></th><th data-i18n="col_disc"></th><th data-i18n="col_genre"></th><th data-i18n="col_format"></th><th data-i18n="col_cover"></th>
+      </tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div id="empty"><span class="disc"></span><h2 data-i18n="empty_title"></h2><p class="sub" data-i18n="empty_body"></p><button id="pick2" class="primary" data-i18n="choose"></button></div>
+  </div>
+  <aside>
+    <section>
+      <h2><span data-i18n="edit_sel"></span> <span id="selcount" class="sub"></span></h2>
+      <div class="grid2">
+        <label class="wide"><span data-i18n="col_artist"></span><input id="b-artist" type="text"></label>
+        <label class="wide"><span data-i18n="col_album"></span><input id="b-album" type="text"></label>
+        <label class="wide"><span data-i18n="col_albumartist"></span><input id="b-albumartist" type="text"></label>
+        <label><span data-i18n="col_year"></span><input id="b-year" type="text"></label>
+        <label><span data-i18n="col_disc"></span><input id="b-disc" type="text"></label>
+        <label class="wide"><span data-i18n="col_genre"></span><input id="b-genre" type="text"></label>
+      </div>
+      <div class="row"><button id="applybatch" data-i18n="apply_filled"></button></div>
+      <p class="note" data-i18n="edit_note"></p>
+    </section>
+    <section>
+      <h2 data-i18n="cover"></h2>
+      <div id="drop" class="dropzone" data-i18n-title="cover_drop"><span id="dropmsg" data-i18n="cover_drop"></span><img id="cvimg" alt="" hidden></div>
+      <input id="file" type="file" accept="image/*" hidden>
+      <p class="note" data-i18n="cover_note"></p>
+      <div class="row"><input id="cq" type="text" data-i18n-ph="cover_q" style="flex:1;min-width:0"><button id="cs" data-i18n="cover_search"></button></div>
+      <div id="results" class="results"></div>
+      <p class="note" id="csnote" data-i18n="cover_sent" hidden></p>
+    </section>
+  </aside>
+</main>
+<div id="status" class="sub" data-i18n="ready"></div>
+<div id="veil" data-i18n="veil" hidden></div>
+
+<dialog id="sdlg">
+  <h3 data-i18n="settings"></h3>
+  <div class="form">
+    <label for="lang" data-i18n="language"></label>
+    <select id="lang"><option value="en">English</option><option value="ko">한국어</option></select>
+  </div>
+  <label class="row"><input id="backup" type="checkbox"> <span data-i18n="backup"></span></label>
+  <p class="note" data-i18n="backup_help"></p>
+  <form method="dialog" class="row end"><button class="primary" data-i18n="done"></button></form>
+</dialog>
+
+<dialog id="bdlg">
+  <div class="bhead">
+    <h3 data-i18n="b_title"></h3>
+    <p class="note" data-i18n="b_intro"></p>
+    <div class="checks" id="bfields">
+      <b data-i18n="b_fields"></b>
+      <label><input type="checkbox" data-f="title" checked><span data-i18n="f_title"></span></label>
+      <label><input type="checkbox" data-f="track" checked><span data-i18n="f_track"></span></label>
+      <label><input type="checkbox" data-f="artist" checked><span data-i18n="f_artist"></span></label>
+      <label><input type="checkbox" data-f="album" checked><span data-i18n="f_album"></span></label>
+      <label><input type="checkbox" data-f="albumartist" checked><span data-i18n="f_albumartist"></span></label>
+      <label><input type="checkbox" data-f="year" checked><span data-i18n="f_year"></span></label>
+      <label><input type="checkbox" data-f="genre"><span data-i18n="f_genre"></span></label>
+      <label><input type="checkbox" data-f="cover" checked><span data-i18n="f_cover"></span></label>
+    </div>
+    <div class="checks">
+      <label><input type="radio" name="bmode" value="fill" checked><span data-i18n="b_fill"></span></label>
+      <label><input type="radio" name="bmode" value="replace"><span data-i18n="b_replace"></span></label>
+    </div>
+    <div class="checks">
+      <label><input type="checkbox" id="bskip" checked><span data-i18n="b_skip"></span></label>
+      <span class="grow"></span>
+      <button id="bstart" class="primary" autofocus></button>
+    </div>
+    <div id="bprog" class="note"></div>
+  </div>
+  <div id="blist"></div>
+  <div class="bfoot"><span id="bsum" class="sub"></span><button id="bclose" data-i18n="close"></button><button id="bapply" class="primary" disabled></button></div>
+</dialog>
+
+<dialog id="ldlg" class="wide">
+  <h3 data-i18n="find_title"></h3>
+  <div class="row" style="margin-top:0"><input id="lq" type="text" spellcheck="false" data-i18n-ph="cover_q" style="flex:1;min-width:0"><button id="lsearch" class="primary" data-i18n="search"></button></div>
+  <p class="note" data-i18n="find_note"></p>
+  <div id="lcands" class="cands"></div>
+  <div id="lpreview" hidden>
+    <div id="lhead" class="note"></div>
+    <div class="plist"><table><tbody id="ltbody"></tbody></table></div>
+    <div class="checks" id="lchecks">
+      <label><input type="checkbox" data-f="title" checked><span data-i18n="f_title"></span></label>
+      <label><input type="checkbox" data-f="track" checked><span data-i18n="f_track"></span></label>
+      <label><input type="checkbox" data-f="artist" checked><span data-i18n="f_artist"></span></label>
+      <label><input type="checkbox" data-f="album" checked><span data-i18n="f_album"></span></label>
+      <label><input type="checkbox" data-f="albumartist" checked><span data-i18n="f_albumartist"></span></label>
+      <label><input type="checkbox" data-f="year" checked><span data-i18n="f_year"></span></label>
+      <label><input type="checkbox" data-f="genre"><span data-i18n="f_genre"></span></label>
+      <label><input type="checkbox" data-f="cover" checked><span data-i18n="f_cover"></span></label>
+    </div>
+  </div>
+  <div class="row end"><button id="lclose" data-i18n="close"></button><button id="lapply" class="primary" data-i18n="apply_sel" disabled></button></div>
+</dialog>
+
+<dialog id="ndlg">
+  <h3 data-i18n="from_title"></h3>
+  <div class="form"><label for="pattern" data-i18n="from_pattern"></label><input id="pattern" type="text" value="%artist% - %title%" spellcheck="false"></div>
+  <p class="note">%artist% %title% %album% %track% %year%</p>
+  <div class="row end"><button id="nclose" data-i18n="close"></button><button id="ngo" class="primary" data-i18n="from_apply"></button></div>
+</dialog>
+
+<dialog id="rdlg" class="wide">
+  <h3 data-i18n="ren_title"></h3>
+  <div class="form"><label for="namepat" data-i18n="ren_pattern"></label><input id="namepat" type="text" value="%track% %title%" spellcheck="false"></div>
+  <p class="note">%track% %title% %artist% %album% %year% %disc%</p>
+  <p class="note" id="rnote"></p>
+  <div class="plist"><table><tbody id="rtbody"></tbody></table></div>
+  <p class="note" data-i18n="ren_hint"></p>
+  <div class="row end"><button id="rclose" data-i18n="close"></button><button id="rgo" class="primary" data-i18n="ren_go" disabled></button></div>
+</dialog>
+
+<dialog id="dlg">
+  <h3 data-i18n="conv_title"></h3>
+  <p class="note" id="dnote"></p>
+  <div class="form">
+    <label for="preset" data-i18n="quality"></label>
+    <select id="preset">
+      <option value="V0" data-i18n="q_v0"></option>
+      <option value="V2" data-i18n="q_v2"></option>
+      <option value="CBR320" data-i18n="q_320"></option>
+      <option value="AAC256" data-i18n="q_aac"></option>
+    </select>
+    <label for="declip" data-i18n="declip"></label>
+    <label><input id="declip" type="checkbox" checked> <span data-i18n="declip_desc"></span></label>
+    <label for="outdir" data-i18n="outdir"></label>
+    <input id="outdir" type="text" spellcheck="false">
+  </div>
+  <p class="note" data-i18n="conv_note"></p>
+  <div class="row end"><button id="dclose" data-i18n="close"></button><button id="dgo" class="primary" data-i18n="start"></button></div>
+  <ol id="clog"></ol>
+</dialog>
+
+<script src="/i18n.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const TXT = ['title','artist','album','albumartist','year','track','disc','genre'];
+const EDITABLE = ['MP3','ALAC','AAC','FLAC','OGG'];
+const DISC_DIR = /^(?:cd|disc|disk)[ ._-]*(\d{1,2})$/i;
+const S = { root:'', rows:[], albums:[], viewRow:null, ver:0, cancel:false, saving:false, converting:false, missing:[] };   // viewRow: 왼쪽에서 고른 앨범의 아무 곡(null=모든 곡)
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const TOKEN = location.hash.slice(1);      // 앱이 창을 열 때 붙여 주는 접속 열쇠 (app.py)
+async function api(path, opt = {}) {
+  const r = await fetch(path, { ...opt, headers: { ...opt.headers, 'X-Lang': LANG, 'X-Token': TOKEN } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+const post = (path, obj) => api(path, { method:'POST', body: JSON.stringify(obj) });
+function msg(text, kind) { const s = $('#status'); delete s.dataset.i18n; s.textContent = text; s.className = kind || 'sub'; }
+const baseName = r => r.rel.split('/').pop();
+const trackNo = s => parseInt(String(s || '').split('/')[0], 10) || 0;
+// 정보가 없는 값('', '1', '트랙 1' …). match.py의 is_placeholder와 같은 기준 (목록의 표시용)
+const blank = v => { const s = String(v || '').trim().toLowerCase().replace(/audio ?track|track|트랙/g, ''); return /^[\d\s,._#-]*$/.test(s) && !/\d{4}/.test(s); };
+
+// ---------- 깨진 글자 복구: Latin-1로 읽힌 문자열을 원래 바이트로 되돌려 다른 인코딩으로 해석
+function fixMoji(s, enc) {
+  if (!s || /[^\x00-\xff]/.test(s) || !/[\x80-\xff]/.test(s)) return s;     // 이미 정상 유니코드거나 ASCII
+  try { return new TextDecoder(enc, { fatal:true }).decode(Uint8Array.from(s, c => c.charCodeAt(0))); }
+  catch { return s; }
+}
+const CJK = /[\uAC00-\uD7A3\u3040-\u30FF\u4E00-\u9FFF]/;
+function suspect(tags) {
+  return ['title','artist','album','albumartist','genre'].some(k => {
+    const v = tags[k]; if (!v || !/[\x80-\xff]/.test(v)) return false;
+    return ['euc-kr','shift_jis'].some(e => { const f = fixMoji(v, e); return f !== v && CJK.test(f); });
+  });
+}
+
+// ---------- 상태 계산
+const dirtyKeys = r => TXT.filter(k => r.tags[k] !== r.orig[k]);
+const changed = () => S.rows.filter(r => dirtyKeys(r).length || r.coverId);
+const curAlbum = () => S.viewRow ? S.albums.find(a => a.rows.includes(S.viewRow)) : null;
+const visible = () => curAlbum()?.rows ?? S.rows;
+const selected = () => visible().filter(r => r.sel);
+const isDirty = r => dirtyKeys(r).length || r.coverId;
+
+// ---------- 앨범 묶기: 폴더 단위. CD1/Disc 2 하위 폴더는 합치고, 한 폴더에 앨범 태그가 여러 개면 나눈다
+function computeAlbums() {
+  const dirs = new Map(), rootParts = S.root.split('/');
+  S.rows.forEach(r => {
+    const parts = r.rel.split('/'); parts.pop();
+    const m = parts.length ? parts[parts.length - 1].match(DISC_DIR) : null;
+    if (m) parts.pop();
+    r.dirDisc = m ? m[1] : '';
+    const d = parts.join('/');
+    if (!dirs.has(d)) dirs.set(d, []);
+    dirs.get(d).push(r);
+  });
+  S.albums = [];
+  dirs.forEach((rows, dir) => {
+    const key = r => r.orig.album.trim().toLowerCase();
+    const split = new Set(rows.map(key).filter(Boolean)).size > 1;
+    const groups = new Map();
+    rows.forEach(r => { const k = split ? key(r) : ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+    const parts = dir ? dir.split('/') : [];
+    const folder = parts.at(-1) ?? rootParts.at(-1) ?? '';
+    const parent = parts.at(-2) ?? (parts.length ? rootParts.at(-1) : rootParts.at(-2)) ?? '';
+    groups.forEach(rs => S.albums.push({ rows: rs, folder, parent, mixed: split }));
+  });
+}
+function majority(rows, k) {
+  const c = new Map();
+  rows.forEach(r => { const v = r.tags[k].trim(); if (v && !blank(v)) c.set(v, (c.get(v) || 0) + 1); });
+  const top = [...c].sort((a, b) => b[1] - a[1])[0];
+  return top && top[1] * 2 >= rows.length ? top[0] : '';
+}
+const albumName = a => majority(a.rows, 'album') || a.folder.normalize('NFC');
+const albumArtist = a => majority(a.rows, 'albumartist') || majority(a.rows, 'artist');
+const COVER_FMT = ['MP3','ALAC','AAC'];     // 커버를 저장할 수 있는 형식 (MP3, M4A)
+const noCover = r => COVER_FMT.includes(r.format) && !r.cover && !r.coverId;
+const lacksTags = r => EDITABLE.includes(r.format) && ['title','artist','album'].some(k => blank(r.tags[k]));
+const isComplete = a => a.rows.every(r => !EDITABLE.includes(r.format) || (!lacksTags(r) && trackNo(r.tags.track) && !noCover(r)));
+function coverSrc(rows) {
+  const staged = rows.find(r => r.coverId); if (staged) return `/api/cover/tmp?id=${staged.coverId}&t=${TOKEN}`;
+  const has = rows.find(r => r.cover); return has ? `/api/cover?path=${encodeURIComponent(has.path)}&v=${S.ver}&t=${TOKEN}` : '';
+}
+
+// ---------- 왼쪽 앨범 목록
+function renderShelf() {
+  $('#albums').innerHTML = S.rows.length
+    ? '<button class="album all" data-a="-1"></button>' + S.albums.map((a, i) => `<button class="album" data-a="${i}"><span class="thumb"></span><span class="meta"><b></b><span class="sub"></span><span class="chips"></span></span></button>`).join('')
+    : '';
+  updateShelf();
+}
+function updateShelf() {      // 이미지를 다시 받지 않도록 글자·상태만 갱신
+  const cur = curAlbum();
+  $$('#albums [data-a]').forEach(b => {
+    const i = +b.dataset.a;
+    if (i < 0) { b.classList.toggle('on', !cur); b.textContent = `${t('all_tracks')} (${S.rows.length})`; return; }
+    const a = S.albums[i];
+    b.classList.toggle('on', a === cur);
+    b.title = albumName(a);
+    b.querySelector('b').textContent = albumName(a);
+    b.querySelector('.meta .sub').textContent = [albumArtist(a), t('n_tracks', { n: a.rows.length })].filter(Boolean).join(', ');
+    b.querySelector('.chips').innerHTML = [a.rows.some(isDirty) && ['chip edited', 'chip_edited'], a.rows.some(noCover) && ['chip', 'chip_nocover'], a.rows.some(lacksTags) && ['chip', 'chip_tags']]
+      .filter(Boolean).map(([cls, key]) => `<span class="${cls}">${esc(t(key))}</span>`).join('');
+    const th = b.querySelector('.thumb'), src = coverSrc(a.rows);
+    if (th.dataset.src !== src) { th.dataset.src = src; th.innerHTML = src ? `<img loading="lazy" alt="" src="${esc(src)}">` : ''; }
+  });
+}
+$('#albums').onclick = e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const a = S.albums[+b.dataset.a];       // -1(모든 곡)이면 undefined
+  S.rows.forEach(r => r.sel = false);
+  a?.rows.forEach(r => r.sel = true);     // 앨범을 고르면 그 곡들이 바로 작업 대상
+  S.viewRow = a ? a.rows[0] : null;
+  delete $('#cq').dataset.touched;
+  render(); $('.tablewrap').scrollTop = 0;
+};
+
+// ---------- 표 그리기
+function rowHTML(r) {
+  const ro = !EDITABLE.includes(r.format);
+  const cells = TXT.map(k => `<td><input data-i="${r.id}" data-k="${k}" value="${esc(r.tags[k])}" title="${esc(r.tags[k])}" aria-label="${esc(t('col_' + k))}" ${ro ? 'readonly' : ''} class="${r.tags[k] !== r.orig[k] ? 'dirty' : ''}"></td>`).join('');
+  const fmt = r.format === 'MP3' ? `${r.kbps || '?'}k` : r.format;
+  const fmtFull = r.format === 'MP3' ? `MP3, ${r.kbps || '?'} kbps` : `${r.format}, ${r.bits || '?'} bit, ${(r.sr / 1000).toFixed(1)} kHz`;
+  const cv = r.coverId ? `<span class="pend" title="${esc(t('new_cover'))}">↻</span>` : (r.cover ? '●' : '○');
+  return `<tr data-i="${r.id}" class="${r.sel ? 'sel' : ''}"><td class="ck"><input type="checkbox" data-sel="${r.id}" ${r.sel ? 'checked' : ''}></td>`
+    + `<td class="file" title="${esc(r.rel)}">${suspect(r.tags) ? `<span class="warn" title="${esc(t('suspect'))}">⚠</span> ` : ''}${esc(baseName(r))}${!curAlbum() && r.rel.includes('/') ? ` <span class="sub">${esc(r.rel.slice(0, r.rel.lastIndexOf('/')))}</span>` : ''}${r.error ? ` <span class="bad">${esc(r.error)}</span>` : ''}</td>`
+    + `${cells}<td class="fmt" title="${esc(fmtFull)}">${esc(fmt)}</td><td class="cv">${cv}</td></tr>`;
+}
+function render() {
+  $('#tbody').innerHTML = visible().map(rowHTML).join('');
+  $('#empty').hidden = S.rows.length > 0;
+  refreshBar();
+}
+function updateCount() {
+  const sel = selected().length;
+  $('#count').textContent = S.rows.length ? t('count', { n: visible().length, sel }) : '';
+  $('#selcount').textContent = sel ? `(${t('n_tracks', { n: sel })})` : '';
+  $('#all').checked = visible().length > 0 && sel === visible().length;
+}
+let reported = '';
+function reportUnsaved(n) {      // 앱 창을 닫을 때의 확인창용. 값(또는 언어)이 바뀔 때만 알린다
+  if (reported === n + LANG) return;
+  reported = n + LANG;
+  post('/api/unsaved', { n }).catch(() => { reported = ''; });
+}
+function refreshBar() {
+  const n = changed().length;
+  reportUnsaved(n);
+  updateCount();
+  $('#save').disabled = !n || S.saving;
+  $('#save').textContent = n ? t('save_n', { n }) : t('save');
+  $('#save').classList.toggle('primary', !!n);
+  $('#batch').classList.toggle('primary', !n && S.rows.length > 0);
+  $('#revert').disabled = !n;
+  showCover();
+  updateShelf();
+}
+window.addEventListener('beforeunload', e => { if (changed().length) { e.preventDefault(); e.returnValue = ''; } });
+
+$('#tbody').addEventListener('input', e => {
+  const i = e.target.dataset.i; if (i === undefined) return;
+  const r = S.rows[i], k = e.target.dataset.k;
+  r.tags[k] = e.target.value;
+  e.target.classList.toggle('dirty', r.tags[k] !== r.orig[k]);
+  refreshBar();
+});
+$('#tbody').addEventListener('change', e => {
+  if (e.target.dataset.sel === undefined) return;
+  S.rows[e.target.dataset.sel].sel = e.target.checked;
+  e.target.closest('tr').classList.toggle('sel', e.target.checked);
+  refreshBar();
+});
+$('#all').addEventListener('change', e => { visible().forEach(r => r.sel = e.target.checked); render(); });
+
+// ---------- 마우스로 끌어서 여러 곡 선택 (칸 안의 글자 편집은 그대로). 번호(k)는 화면에 보이는 줄 순서
+const D = { on: false, a: 0, last: -1, mode: true, base: [], y: 0, timer: null };
+function paintRows() {
+  const trs = $('#tbody').rows;
+  visible().forEach((r, k) => { trs[k].classList.toggle('sel', !!r.sel); trs[k].querySelector('[data-sel]').checked = !!r.sel; });
+  updateCount();
+}
+function rowIndexAt(y) {      // 포인터가 표 밖(위/아래)에 있어도 가장 가까운 줄로 계산
+  const w = $('.tablewrap').getBoundingClientRect(), top = w.top + $('#tracks thead').offsetHeight, rows = $('#tbody').rows;
+  y = Math.min(Math.max(y, top + 1), w.bottom - 1);
+  for (let i = 0; i < rows.length; i++) if (y < rows[i].getBoundingClientRect().bottom) return i;
+  return rows.length - 1;
+}
+function paintDrag(j) {
+  if (j === D.last) return;
+  D.last = j;
+  const lo = Math.min(D.a, j), hi = Math.max(D.a, j);
+  visible().forEach((r, k) => { r.sel = k >= lo && k <= hi ? D.mode : D.base[k]; });
+  paintRows();
+}
+function endDrag() {
+  if (!D.on) return;
+  D.on = false; clearInterval(D.timer);
+  paintRows(); refreshBar();      // 커버 미리보기 등은 끝난 뒤 한 번만 갱신
+}
+$('#tbody').addEventListener('mousedown', e => {
+  if (e.button !== 0 || e.target.closest('input:not([data-sel])')) return;
+  const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+  e.preventDefault(); document.activeElement?.blur();
+  const k = tr.sectionRowIndex, V = visible();
+  Object.assign(D, { on: true, a: k, last: -1, base: V.map(r => r.sel), mode: !V[k].sel, y: e.clientY });
+  paintDrag(k);
+  D.timer = setInterval(() => {   // 표 위/아래 끝에 가져가면 자동으로 스크롤
+    const w = $('.tablewrap'), b = w.getBoundingClientRect(), top = b.top + $('#tracks thead').offsetHeight;
+    const dy = D.y < top + 24 ? -Math.ceil((top + 24 - D.y) / 3) : D.y > b.bottom - 24 ? Math.ceil((D.y - (b.bottom - 24)) / 3) : 0;
+    if (dy) { w.scrollTop += dy; paintDrag(rowIndexAt(D.y)); }
+  }, 40);
+});
+$('#tbody').addEventListener('click', e => {      // 마우스로 누른 체크박스는 위에서 이미 처리했으니 기본 토글을 막는다 (키보드 스페이스는 e.detail===0 이라 그대로 동작)
+  if (e.target.dataset.sel !== undefined && e.detail > 0) e.preventDefault();
+});
+document.addEventListener('mousemove', e => {
+  if (!D.on) return;
+  if (!e.buttons) return endDrag();      // 창 밖에서 버튼을 뗀 경우
+  D.y = e.clientY; paintDrag(rowIndexAt(e.clientY));
+});
+document.addEventListener('mouseup', endDrag);
+
+// ---------- Finder에서 끌어다 놓기 (앱 창에서만 경로를 알 수 있다: pywebview가 Python 쪽에서 경로를 찾아 openDropped를 부른다)
+const veil = on => { $('#veil').hidden = !on; };
+let dragDepth = 0;
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+const inCover = e => !!e.target.closest?.('#drop');
+document.addEventListener('dragenter', e => { if (hasFiles(e)) { dragDepth++; veil(!inCover(e)); } }, true);
+document.addEventListener('dragover', e => { e.preventDefault(); if (hasFiles(e)) veil(!inCover(e)); }, true);
+document.addEventListener('dragleave', e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; veil(false); } }, true);
+document.addEventListener('drop', e => {
+  e.preventDefault(); dragDepth = 0; veil(false);     // 어디에 놓아도 웹뷰가 파일을 열어 버리지 않게
+  if (!window.pywebview && !inCover(e)) msg(t('drop_browser'), 'warn');
+}, true);
+async function openDropped(d) {
+  if (d.error) return msg(d.error, 'warn');
+  $$('dialog[open]').forEach(x => x.close());
+  $('#root').value = d.root;
+  if (!await scan()) return;
+  if (d.select) {
+    const want = new Set(d.select); S.rows.forEach(r => { r.sel = want.has(r.path); }); render();
+    msg(t('drop_selected', { n: S.rows.length, k: selected().length }), 'ok');
+  } else if (d.note) msg(t('drop_note', { n: S.rows.length, note: d.note }), 'warn');
+}
+
+// ---------- 스캔
+async function scan() {
+  const p = $('#root').value.trim(); if (!p) return;
+  if (changed().length && !confirm(t('drop_confirm', { n: changed().length }))) return;
+  msg(t('scanning'));
+  try {
+    const j = await api('/api/scan?path=' + encodeURIComponent(p));
+    S.root = j.root; $('#root').value = j.root; localStorage.lastRoot = j.root;
+    S.rows = j.files.map((f, id) => ({ ...f, id, orig: { ...f.tags }, sel: false, coverId: null }));
+    S.viewRow = null; S.ver++; B.items = []; delete $('#cq').dataset.touched;
+    computeAlbums(); renderShelf(); render();
+    const bad = S.rows.filter(r => suspect(r.tags)).length;
+    msg(t(bad ? 'loaded_bad' : 'loaded', { n: S.rows.length, bad }), bad ? 'warn' : 'sub');
+    return true;
+  } catch (e) { msg(t('scan_failed', { e: e.message }), 'bad'); }
+}
+$('#scan').onclick = () => scan();
+$('#root').addEventListener('keydown', e => { if (e.key === 'Enter') scan(); });
+$('#pick').onclick = $('#pick2').onclick = async () => {
+  try { const j = await api('/api/pick-folder'); if (j.path) { $('#root').value = j.path; scan(); } }
+  catch (e) { msg(t('pick_failed', { e: e.message }), 'bad'); }
+};
+
+// ---------- 설정
+$('#settings').onclick = () => $('#sdlg').showModal();
+$('#lang').value = LANG;
+$('#lang').onchange = e => {
+  LANG = localStorage.lang = e.target.value;
+  api('/api/status').catch(() => {});    // 창 닫기 확인창처럼 서버가 만드는 문구도 바로 바뀌게
+  applyI18n(); renderShelf(); render(); renderBatch(); msg(t('ready'));
+};
+$('#backup').checked = localStorage.backup !== '0';
+$('#backup').onchange = e => { localStorage.backup = e.target.checked ? '1' : '0'; };
+
+// ---------- 도구 메뉴 (모두 화면에서만 바뀌고, [저장]해야 파일에 기록)
+function toolsMenu(open) { $('#tools').hidden = !open; $('#toolsbtn').setAttribute('aria-expanded', open); }
+$('#toolsbtn').onclick = () => toolsMenu($('#tools').hidden);
+$('#tools').addEventListener('click', () => toolsMenu(false));
+document.addEventListener('mousedown', e => { if (!e.target.closest('.menu')) toolsMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') toolsMenu(false); });
+$$('[data-fix]').forEach(b => b.onclick = () => {
+  const enc = b.dataset.fix, sel = selected();
+  const targets = (sel.length ? sel : visible().filter(r => suspect(r.tags))).filter(r => EDITABLE.includes(r.format));
+  let n = 0;
+  targets.forEach(r => ['title','artist','album','albumartist','genre'].forEach(k => {
+    const f = fixMoji(r.tags[k], enc);
+    if (f !== r.tags[k] && CJK.test(f)) { r.tags[k] = f; n++; }
+  }));
+  render(); msg(n ? t('fixed', { n, k: targets.length }) : t('fix_none'), n ? 'ok' : 'warn');
+});
+$('#fromname').onclick = () => { if (!selected().length) return msg(t('select_first'), 'warn'); $('#ndlg').showModal(); };
+$('#nclose').onclick = () => $('#ndlg').close();
+$('#ngo').onclick = () => {
+  const pat = $('#pattern').value, names = [...pat.matchAll(/%(artist|title|album|track|year)%/g)].map(m => m[1]);
+  if (!names.length) return msg(t('pattern_need'), 'warn');
+  const re = new RegExp('^' + pat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%(artist|title|album|track|year)%/g, '(.+?)') + '$');
+  let n = 0;
+  selected().filter(r => EDITABLE.includes(r.format)).forEach(r => {
+    const m = baseName(r).replace(/\.[^.]+$/, '').normalize('NFC').match(re);
+    if (!m) return; names.forEach((k, j) => { r.tags[k] = m[j + 1].trim(); }); n++;
+  });
+  $('#ndlg').close(); render(); msg(t('from_done', { n, k: selected().length }), n ? 'ok' : 'warn');
+};
+$('#autotrack').onclick = () => {
+  if (!selected().length) return msg(t('select_first'), 'warn');
+  selected().filter(r => EDITABLE.includes(r.format)).forEach((r, i) => r.tags.track = String(i + 1)); render(); msg(t('numbered'), 'ok');
+};
+$('#applybatch').onclick = () => {
+  const vals = {}; ['artist','album','albumartist','year','disc','genre'].forEach(k => { const v = $('#b-' + k).value.trim(); if (v) vals[k] = v; });
+  if (!selected().length) return msg(t('select_first'), 'warn');
+  selected().forEach(r => { if (EDITABLE.includes(r.format)) Object.assign(r.tags, vals); });
+  render(); msg(t('applied_n', { n: selected().length }), 'ok');
+};
+$('#revert').onclick = () => { S.rows.forEach(r => { r.tags = { ...r.orig }; r.coverId = null; }); render(); msg(t('reverted')); };
+
+// ---------- 저장 (진행률이 보이게 25곡씩)
+$('#save').onclick = async () => {
+  const items = changed().map(r => ({ path: r.path, cover_id: r.coverId, tags: Object.fromEntries(dirtyKeys(r).map(k => [k, r.tags[k]])) }));
+  const byPath = new Map(S.rows.map(r => [r.path, r])), fail = [], root = S.root;
+  let ok = 0;
+  const lock = on => $$('header, .bar, main').forEach(e => { e.inert = on; });
+  S.saving = true; lock(true); refreshBar();
+  try {
+    for (let i = 0; i < items.length; i += 25) {
+      msg(t('saving', { i, n: items.length }));
+      const j = await post('/api/save', { root, items: items.slice(i, i + 25), backup: $('#backup').checked });
+      j.results.forEach(x => {
+        const r = byPath.get(x.path);
+        if (x.ok) { Object.assign(r, x.entry, { orig: { ...x.entry.tags }, sel: r.sel, coverId: null }); ok++; }
+        else fail.push(`${r.rel}: ${x.error}`);
+      });
+    }
+    msg(fail.length ? t('save_some_failed', { n: ok, k: fail.length, list: fail.join(' / ') }) : t('saved', { n: ok }), fail.length ? 'bad' : 'ok');
+  } catch (e) { msg(t('save_failed', { e: e.message }), 'bad'); }
+  S.saving = false; lock(false); S.ver++; B.items = [];
+  computeAlbums(); renderShelf(); render();
+};
+
+// ---------- 커버
+function showCover() {
+  const img = $('#cvimg'), first = selected()[0];
+  const src = first ? coverSrc([first]) : '';
+  img.hidden = !src; $('#dropmsg').hidden = !!src;
+  if (src && img.getAttribute('src') !== src) img.src = src;
+  if (first && !$('#cq').dataset.touched) $('#cq').value = [first.tags.artist, first.tags.album].filter(Boolean).join(' ');
+}
+$('#cq').addEventListener('input', e => e.target.dataset.touched = '1');
+$('#cvimg').onerror = () => { $('#cvimg').hidden = true; $('#dropmsg').hidden = false; };
+function stageCover(id) {
+  const targets = selected().filter(r => COVER_FMT.includes(r.format));
+  if (!targets.length) return msg(t('cover_need_mp3'), 'warn');
+  targets.forEach(r => r.coverId = id); render();
+  msg(t('cover_staged', { n: targets.length }), 'ok');
+}
+async function upload(file) {
+  if (!file || !file.type.startsWith('image/')) return msg(t('only_images'), 'warn');
+  try { stageCover((await api('/api/cover/upload', { method:'POST', body: file })).id); } catch (e) { msg(t('cover_failed', { e: e.message }), 'bad'); }
+}
+const dz = $('#drop');
+dz.onclick = () => $('#file').click();
+$('#file').onchange = e => { upload(e.target.files[0]); e.target.value = ''; };
+dz.ondragover = e => { e.preventDefault(); dz.classList.add('over'); };
+dz.ondragleave = () => dz.classList.remove('over');
+dz.ondrop = e => { e.preventDefault(); e.stopPropagation(); dz.classList.remove('over'); upload(e.dataTransfer.files[0]); };   // stopPropagation: 폴더 불러오기 처리(문서 전체 드롭)와 겹치지 않게
+$('#cs').onclick = async () => {
+  const q = $('#cq').value.trim(); if (!q) return;
+  $('#csnote').hidden = false; $('#results').innerHTML = `<span class="sub">${esc(t('searching'))}</span>`;
+  try {
+    const { results } = await api('/api/cover/search?q=' + encodeURIComponent(q));
+    $('#results').innerHTML = results.length ? results.map(a => `<button data-art="${esc(a.art)}" title="${esc(a.artist + ' — ' + a.name)}"><img alt="" src="${esc(a.thumb)}"><span>${esc(a.name)}</span></button>`).join('') : `<span class="sub">${esc(t('no_results'))}</span>`;
+  } catch (e) { $('#results').innerHTML = ''; msg(t('search_failed', { e: e.message }), 'bad'); }
+};
+$('#cq').addEventListener('keydown', e => { if (e.key === 'Enter') $('#cs').click(); });
+$('#results').onclick = async e => {
+  const b = e.target.closest('button[data-art]'); if (!b) return;
+  msg(t('cover_downloading'));
+  try { stageCover((await post('/api/cover/fetch', { url: b.dataset.art })).id); } catch (e) { msg(t('cover_fetch_failed', { e: e.message }), 'bad'); }
+};
+
+// ---------- 선택한 곡의 앨범 정보 가져오기
+const L = { album: null, token: 0 };
+// 파일에 트랙 번호가 모두 있으면 (디스크, 번호)로 짝짓고, 없으면 표 순서대로 짝짓는다
+function matchTracks(rows, album) {
+  const tracks = album.tracks, multi = new Set(tracks.map(x => x.disc)).size > 1;
+  const useNo = rows.every(r => trackNo(r.tags.track) > 0);
+  return rows.map((r, i) => {
+    if (!useNo) return { r, t: tracks[i] || null };
+    const n = trackNo(r.tags.track), d = trackNo(r.tags.disc) || 1;
+    return { r, t: tracks.find(x => x.no === n && x.disc === d) || (multi ? null : tracks.find(x => x.no === n)) || null };
+  });
+}
+const srcName = s => s === 'itunes' ? 'iTunes' : 'Deezer';
+$('#lookup').onclick = () => {
+  if (!selected().length) return msg(t('select_first'), 'warn');
+  const first = selected()[0];
+  $('#lq').value = [first.tags.artist, first.tags.album].filter(Boolean).join(' ');
+  $('#lcands').innerHTML = ''; $('#lpreview').hidden = true; $('#lapply').disabled = true; L.album = null;
+  $('#ldlg').showModal(); if ($('#lq').value) $('#lsearch').click();
+};
+$('#lclose').onclick = () => $('#ldlg').close();
+$('#lq').addEventListener('keydown', e => { if (e.key === 'Enter') $('#lsearch').click(); });
+$('#lsearch').onclick = async () => {
+  const q = $('#lq').value.trim(); if (!q) return;
+  $('#lcands').innerHTML = `<span class="sub">${esc(t('searching'))}</span>`; $('#lpreview').hidden = true; $('#lapply').disabled = true;
+  try {
+    const { results, errors } = await api('/api/album/search?q=' + encodeURIComponent(q));
+    L.cands = results;
+    $('#lcands').innerHTML = results.length
+      ? results.map((a, i) => `<button data-c="${i}"><img alt="" src="${esc(a.thumb)}"><span><b>${esc(a.title)}</b><br><span class="sub">${esc([a.artist, a.year, a.tracks && t('n_tracks', { n: a.tracks })].filter(Boolean).join(', '))}</span></span><span class="src">${srcName(a.source)}</span></button>`).join('')
+      : `<span class="sub">${esc(t('find_none'))}</span>`;
+    if (errors.length) msg(t('some_errors', { e: errors.join(' / ') }), 'warn');
+  } catch (e) { $('#lcands').innerHTML = ''; msg(t('search_failed', { e: e.message }), 'bad'); }
+};
+$('#lcands').onclick = async e => {
+  const b = e.target.closest('button[data-c]'); if (!b) return;
+  const c = L.cands[b.dataset.c], token = ++L.token;
+  $$('#lcands button').forEach(x => x.classList.toggle('on', x === b));
+  $('#lhead').textContent = t('loading_tracks'); $('#lpreview').hidden = false; $('#lapply').disabled = true;
+  try {
+    const album = await api(`/api/album/tracks?source=${c.source}&id=${encodeURIComponent(c.id)}`);
+    if (token !== L.token) return;      // 그 사이 다른 앨범을 눌렀으면 이전 응답은 버림
+    L.album = album; showMatch();
+  } catch (err) { $('#lhead').textContent = t('tracks_failed', { e: err.message }); }
+};
+function showMatch() {
+  const a = L.album, rows = selected(), m = matchTracks(rows, a), multi = a.tracks.some(x => x.disc > 1);
+  $('#lhead').innerHTML = `<b>${esc(a.title)}</b>, ${esc(a.artist)}${a.year ? ' (' + esc(a.year) + ')' : ''}. ${esc(t('head_counts', { a: a.tracks.length, b: rows.length }))}`
+    + (a.tracks.length !== rows.length ? ` <span class="warn">⚠ ${esc(t('warn_count'))}</span>` : '')
+    + (rows.every(r => trackNo(r.tags.track) > 0) ? '' : ` ${esc(t('by_order'))}`);
+  $('#ltbody').innerHTML = m.map(({ r, t: x }) => `<tr><td class="sub">${esc(baseName(r))}</td><td>${esc(r.tags.title)}</td><td class="sub">→</td>`
+    + (x ? `<td><span class="sub">${multi ? esc(x.disc) + '-' : ''}${esc(x.no)}.</span> ${esc(x.title)}</td>` : `<td class="warn">${esc(t('no_pair'))}</td>`) + '</tr>').join('');
+  $('#lapply').disabled = m.every(x => !x.t);
+}
+$('#lapply').onclick = async () => {
+  const a = L.album, on = f => $(`#lchecks [data-f=${f}]`).checked, m = matchTracks(selected(), a).filter(x => x.t && EDITABLE.includes(x.r.format));
+  const multi = a.tracks.some(x => x.disc > 1), set = (r, k, v) => { if (v && r.tags[k] !== v) r.tags[k] = v; };
+  m.forEach(({ r, t: x }) => {
+    if (on('title')) set(r, 'title', x.title);
+    if (on('track') && trackNo(r.tags.track) !== x.no) r.tags.track = String(x.no);
+    if (on('track') && multi) set(r, 'disc', String(x.disc));
+    if (on('artist')) set(r, 'artist', x.artist || a.artist);
+    if (on('album')) set(r, 'album', a.title);
+    if (on('albumartist')) set(r, 'albumartist', a.artist);
+    if (on('year')) set(r, 'year', a.year);
+    if (on('genre')) set(r, 'genre', a.genre);
+  });
+  render();
+  let extra = '';
+  if (on('cover') && a.art && selected().some(r => COVER_FMT.includes(r.format))) {
+    try { msg(t('cover_downloading')); stageCover((await post('/api/cover/fetch', { url: a.art })).id); extra = t('cover_also'); }
+    catch (e) { extra = t('cover_not', { e: e.message }); }
+  }
+  $('#ldlg').close();
+  msg([t('found_applied', { n: m.length }), extra, t('then_save')].filter(Boolean).join(' '), 'ok');
+};
+
+// ---------- 여러 앨범 일괄 찾기: 검색 → 앨범별 확인 → 화면에 적용 → [저장]
+const B = { items: [], running: false, stop: false, applying: false };
+const bOpts = () => ({ fields: Object.fromEntries($$('#bfields [data-f]').map(c => [c.dataset.f, c.checked])), replace: $('[name=bmode]:checked').value === 'replace' });
+const bTargets = () => S.albums.filter(a => a.rows.some(r => EDITABLE.includes(r.format)) && !($('#bskip').checked && isComplete(a)));
+const picked = it => it.res?.candidates[it.pick];
+
+// 이 앨범에 지금 설정을 적용하면 곡마다 무엇이 바뀌는지
+function planFor(it, opt) {
+  const c = picked(it); if (!c) return [];
+  const multi = c.tracks.some(x => x.disc > 1);
+  return it.rows.map((r, i) => {
+    const x = c.pairs[i], changes = {};
+    if (!x) return { r, changes, cover: false };
+    const want = { title: x.title, track: String(x.no), artist: x.artist || c.artist, album: c.title, albumartist: c.artist, year: c.year, genre: c.genre, disc: multi ? String(x.disc) : '' };
+    for (const [k, v] of Object.entries(want)) {
+      if (!opt.fields[k === 'disc' ? 'track' : k] || !v || r.tags[k] === v) continue;
+      if (!opt.replace && !it.res.empty[i].includes(k)) continue;
+      if ((k === 'track' && trackNo(r.tags.track) === x.no) || (k === 'disc' && trackNo(r.tags.disc) === x.disc)) continue;
+      changes[k] = v;
+    }
+    return { r, changes, cover: !!(opt.fields.cover && c.art && COVER_FMT.includes(r.format) && (opt.replace || noCover(r))) };
+  });
+}
+function planSummary(plan) {
+  const out = ['title','track','artist','album','albumartist','year','disc','genre']
+    .map(k => [k, plan.filter(p => k in p.changes).length]).filter(x => x[1]).map(([k, n]) => t('ch_' + k, { n }));
+  const cv = plan.filter(p => p.cover).length;
+  if (cv) out.push(t('ch_cover', { n: cv }));
+  return out.join(', ');
+}
+function cardHTML(it, i) {
+  const a = it.album, c = picked(it), opt = bOpts();
+  const plan = planFor(it, opt), summary = planSummary(plan);
+  const now = coverSrc(a.rows);
+  const art = src => src ? `<span class="art"><img loading="lazy" alt="" src="${esc(src)}"></span>` : '<span class="art disc"></span>';
+  let body;
+  if (it.state === 'wait') body = `<p class="sub">${esc(t('b_waiting'))}</p>`;
+  else if (it.state === 'busy') body = `<p class="sub">${esc(t('b_working'))}</p>`;
+  else if (it.error) body = `<p class="bad">${esc(t('b_failed', { e: it.error }))}</p>`;
+  else {
+    const conf = c?.confidence ?? 'none', cands = it.res.candidates;
+    body = `<p><span class="badge ${conf}">${esc(t(conf === 'strong' ? 'b_ok' : conf === 'review' ? 'b_check' : 'b_none'))}</span>`
+      + (c ? `<b>${esc(c.artist)} — ${esc(c.title)}</b> <span class="sub">${esc([c.year, t('n_tracks', { n: c.tracks.length }), srcName(c.source)].filter(Boolean).join(', '))}</span>` : '') + '</p>'
+      + (c ? `<p class="sub">${esc(t('b_lengths', { k: c.matched_length, n: it.rows.length }))} ${esc(summary ? t('b_changes', { list: summary }) : t('b_no_changes'))}</p>` : '')
+      + (cands.length ? `<select data-pick="${i}"><option value="-1">${esc(t('b_leave'))}</option>${cands.map((x, j) => `<option value="${j}" ${j === it.pick ? 'selected' : ''}>${esc(`${x.artist} — ${x.title} (${[x.year, t('n_tracks', { n: x.tracks.length }), srcName(x.source)].filter(Boolean).join(', ')})`)}</option>`).join('')}</select>` : '')
+      + (c && summary ? `<details ${it.open ? 'open' : ''}><summary>${esc(t('b_show'))}</summary><div class="plist"><table><tbody>${plan.map(p => `<tr><td class="sub">${esc(baseName(p.r))}</td><td>${Object.entries(p.changes).map(([k, v]) => `<span class="sub">${esc(t('col_' + k))}:</span> ${p.r.tags[k] ? `<span class="sub">${esc(p.r.tags[k])} →</span> ` : ''}${esc(v)}`).join('<br>')}</td></tr>`).join('')}</tbody></table></div></details>` : '')
+      + (conf !== 'strong' ? `<div class="row"><input type="text" data-q="${i}" placeholder="${esc(t('b_retry_ph'))}" value="${esc(it.query ?? it.res.query)}" style="flex:1;min-width:0"><button data-retry="${i}">${esc(t('b_again'))}</button></div>` : '')
+      + (it.res.errors.length ? `<p class="warn">${esc(t('some_errors', { e: it.res.errors.join(' / ') }))}</p>` : '');
+  }
+  return `<article class="card" data-card="${i}"><input type="checkbox" data-on="${i}" ${it.on && summary ? 'checked' : ''} ${summary ? '' : 'disabled'} aria-label="${esc(albumName(a))}">`
+    + art(now) + '<span class="to">→</span>' + art(c?.thumb)
+    + `<div><h4>${esc(albumName(a))}</h4><p class="sub">${esc([albumArtist(a), t('n_tracks', { n: a.rows.length }), a.folder.normalize('NFC')].filter(Boolean).join(', '))}</p>${body}</div></article>`;
+}
+function updateBatchFoot() {
+  const opt = bOpts(), n = B.items.filter(it => it.on && planSummary(planFor(it, opt))).length;
+  $('#bapply').textContent = t('b_apply', { n }); $('#bapply').disabled = !n || B.running || B.applying;
+  const done = B.items.filter(it => it.state === 'done'), count = c => done.filter(it => (picked(it)?.confidence ?? 'none') === c).length;
+  $('#bsum').textContent = done.length ? t('b_summary', { n: done.length, s: count('strong'), r: count('review'), x: count('none') }) : '';
+  $('#bstart').textContent = B.running ? t('b_stop') : t('b_start', { n: bTargets().length });
+}
+function renderCard(i) {
+  const el = $(`#blist [data-card="${i}"]`);
+  if (el && B.items[i]) el.outerHTML = cardHTML(B.items[i], i);
+  updateBatchFoot();
+}
+function renderBatch() { $('#blist').innerHTML = B.items.map(cardHTML).join(''); updateBatchFoot(); }
+
+async function matchAlbum(i, query) {
+  const it = B.items[i], a = it.album;
+  Object.assign(it, { state: 'busy', error: '', query }); renderCard(i);
+  try {
+    it.res = await post('/api/album/match', {
+      folder: a.mixed ? '' : a.folder, parent: a.parent, query,
+      files: it.rows.map(r => ({ ...Object.fromEntries(TXT.map(k => [k, r.tags[k]])), dirDisc: r.dirDisc, name: r.rel, length: r.length })),
+    });
+    it.pick = it.res.candidates[0] && it.res.candidates[0].confidence !== 'none' ? 0 : -1;
+    it.on = picked(it)?.confidence === 'strong';      // 확실한 것만 미리 체크
+  } catch (e) { it.error = e.message; it.res = null; it.pick = -1; it.on = false; }
+  it.state = 'done'; renderCard(i);
+}
+$('#batch').onclick = () => {
+  if (!S.rows.length) return msg(t('conv_scan_first'), 'warn');
+  if (!B.running) { $('#bprog').textContent = ''; renderBatch(); }
+  $('#bdlg').showModal();
+};
+$('#bstart').onclick = async () => {
+  if (B.running) { B.stop = true; return; }
+  const targets = bTargets();
+  B.items = targets.map(album => ({ album, rows: album.rows.filter(r => EDITABLE.includes(r.format)), res: null, pick: -1, on: false, state: 'wait' }));
+  if (!targets.length) { renderBatch(); $('#bprog').textContent = t('b_nothing_to_search'); return; }
+  B.running = true; B.stop = false; renderBatch();
+  const items = B.items;
+  for (let i = 0; i < items.length && !B.stop && B.items === items; i++) {
+    $('#bprog').textContent = `${t('b_progress', { i: i + 1, n: items.length, name: albumName(items[i].album) })} ${t('b_slow')}`;
+    await matchAlbum(i);
+  }
+  B.running = false;
+  if (B.items === items) B.items = items.filter(it => it.state === 'done');    // 중단하면 남은 대기 항목은 버림
+  $('#bprog').textContent = ''; renderBatch();
+};
+$('#bskip').onchange = () => updateBatchFoot();
+$('#bfields').onchange = () => renderBatch();
+$$('[name=bmode]').forEach(x => x.onchange = () => renderBatch());
+$('#blist').addEventListener('change', e => {
+  const d = e.target.dataset;
+  if (d.on !== undefined) { B.items[d.on].on = e.target.checked; updateBatchFoot(); }
+  else if (d.pick !== undefined) {
+    const it = B.items[d.pick]; it.pick = +e.target.value; it.on = it.pick >= 0;    // 직접 고른 후보는 적용 대상
+    renderCard(+d.pick);
+  }
+});
+$('#blist').addEventListener('click', e => {
+  const b = e.target.closest('[data-retry]');
+  if (b && !B.running) { const i = +b.dataset.retry, q = $(`[data-q="${i}"]`).value.trim(); if (q) matchAlbum(i, q); }
+  const s = e.target.closest('summary');
+  if (s) B.items[s.closest('[data-card]').dataset.card].open = !s.parentElement.open;
+});
+$('#blist').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.q !== undefined) $(`[data-retry="${e.target.dataset.q}"]`).click(); });
+$('#bclose').onclick = () => $('#bdlg').close();
+$('#bdlg').addEventListener('close', () => { B.stop = true; });
+$('#bapply').onclick = async () => {
+  const opt = bOpts(), jobs = B.items.filter(it => it.on).map(it => ({ it, c: picked(it), plan: planFor(it, opt) })).filter(j => planSummary(j.plan));
+  const failed = [], covers = jobs.filter(j => j.plan.some(p => p.cover)), touched = new Set();
+  B.applying = true; updateBatchFoot();
+  jobs.forEach(j => j.plan.forEach(p => { if (Object.keys(p.changes).length) { Object.assign(p.r.tags, p.changes); touched.add(p.r); } }));
+  for (let i = 0; i < covers.length; i++) {
+    $('#bprog').textContent = t('b_covers', { i: i + 1, n: covers.length });
+    try {
+      const { id } = await post('/api/cover/fetch', { url: covers[i].c.art });
+      covers[i].plan.filter(p => p.cover).forEach(p => { p.r.coverId = id; touched.add(p.r); });
+    } catch (e) { failed.push(albumName(covers[i].it.album)); }
+  }
+  B.applying = false; B.items = [];
+  $('#bdlg').close(); render();
+  msg([t('b_applied', { a: jobs.length, n: touched.size }), failed.length && t('b_cover_fail', { list: failed.join(', ') })].filter(Boolean).join(' '), failed.length ? 'warn' : 'ok');
+};
+
+// ---------- 태그 → 파일명 (미리보기 → 확인 후 이름 변경)
+const R = { items: [], token: 0, timer: null };
+function nameFrom(r, pat) {
+  const x = r.tags, tn = trackNo(x.track);
+  const v = { artist: x.artist, title: x.title, album: x.album, year: x.year, disc: x.disc ? String(trackNo(x.disc) || x.disc) : '', track: tn ? String(tn).padStart(2, '0') : '' };
+  return pat.replace(/%(artist|title|album|track|year|disc)%/g, (_, k) => v[k] || '').replace(/\s+/g, ' ').trim();
+}
+async function previewRename() {
+  const sel = selected(), pat = $('#namepat').value, token = ++R.token;
+  $('#rgo').disabled = true;
+  if (!/%(artist|title|album|track|year|disc)%/.test(pat)) { $('#rnote').textContent = t('pattern_need'); $('#rtbody').innerHTML = ''; return; }
+  localStorage.namepat = pat;
+  const items = sel.map(r => ({ r, path: r.path, base: nameFrom(r, pat) }));
+  try {
+    const { results } = await post('/api/rename', { root: S.root, dry: true, items: items.map(x => ({ path: x.path, base: x.base })) });
+    if (token !== R.token) return;
+    items.forEach((x, i) => { x.res = results[i]; });
+  } catch (e) { $('#rnote').textContent = t('preview_failed', { e: e.message }); return; }
+  R.items = items;
+  const todo = items.filter(x => x.res.ok && !x.res.unchanged), bad = items.filter(x => !x.res.ok);
+  $('#rnote').innerHTML = esc(t('ren_counts', { total: sel.length, n: todo.length })) + (bad.length ? ` <span class="bad">${esc(t('ren_blocked', { n: bad.length }))}</span>` : '')
+    + (changed().length ? ` <span class="warn">⚠ ${esc(t('ren_unsaved'))}</span>` : '');
+  $('#rtbody').innerHTML = items.map(x => `<tr><td class="sub">${esc(baseName(x.r))}</td><td class="sub">→</td>`
+    + (x.res.ok ? (x.res.unchanged ? `<td class="sub">${esc(t('ren_same'))}</td>` : `<td>${esc(x.res.new_path.split('/').pop())}</td>`) : `<td class="bad">${esc(x.base || t('ren_empty'))}: ${esc(x.res.error)}</td>`) + '</tr>').join('');
+  $('#rgo').disabled = !todo.length;
+}
+$('#toname').onclick = () => {
+  if (!selected().length) return msg(t('select_first'), 'warn');
+  $('#namepat').value = localStorage.namepat || '%track% %title%';
+  $('#rtbody').innerHTML = ''; $('#rnote').textContent = '';
+  $('#rdlg').showModal(); previewRename();
+};
+$('#namepat').addEventListener('input', () => { $('#rgo').disabled = true; clearTimeout(R.timer); R.timer = setTimeout(previewRename, 250); });
+$('#rclose').onclick = () => $('#rdlg').close();
+$('#rgo').onclick = async () => {
+  const todo = R.items.filter(x => x.res.ok && !x.res.unchanged);
+  $('#rgo').disabled = true;
+  try {
+    const { results } = await post('/api/rename', { root: S.root, items: todo.map(x => ({ path: x.path, base: x.base })) });
+    let ok = 0; const fail = [];
+    results.forEach((res, i) => {
+      const r = todo[i].r;
+      if (res.ok) { r.rel = r.rel.slice(0, r.rel.lastIndexOf('/') + 1) + res.new_path.split('/').pop(); r.path = res.new_path; ok++; }
+      else fail.push(`${baseName(r)}: ${res.error}`);
+    });
+    S.ver++; render(); $('#rdlg').close();
+    msg(fail.length ? t('ren_some_failed', { n: ok, k: fail.length, list: fail.join(' / ') }) : t('renamed', { n: ok }), fail.length ? 'bad' : 'ok');
+  } catch (e) { msg(t('ren_failed', { e: e.message }), 'bad'); }
+};
+
+// ---------- 변환
+const toAAC = () => $('#preset').value === 'AAC256';
+// MP3는 어느 쪽이든 다시 압축하지 않는다. AAC로 바꿀 때는 이미 AAC인 파일도 뺀다
+const convertible = r => r.format && r.format !== 'MP3' && !(toAAC() && r.format === 'AAC');
+const convertTargets = () => { const sel = selected().filter(convertible); return sel.length ? sel : visible().filter(convertible); };
+function convertInfo() {   // 형식에 따라 대상 곡 수와 기본 저장 폴더가 달라진다
+  const list = convertTargets(), skip = toAAC() ? 'MP3/AAC' : 'MP3', o = $('#outdir');
+  if (!o.value || o.value === o.dataset.auto) o.value = o.dataset.auto = S.root + (toAAC() ? '_aac' : '_mp3');   // 직접 고친 폴더는 그대로
+  const missing = S.missing.filter(x => !(toAAC() && x === 'lame'));       // AAC는 lame이 필요 없다
+  $('#dnote').textContent = missing.length ? t('missing_tools', { list: missing.join(', ') }) : !list.length ? t('conv_nothing', { skip })
+    : t(selected().some(convertible) ? 'conv_count_sel' : 'conv_count_all', { n: list.length, skip }) + (changed().length ? ` ⚠ ${t('conv_unsaved')}` : '');
+  $('#dgo').disabled = !list.length || !!missing.length || S.converting;
+}
+$('#preset').onchange = () => { $('#clog').innerHTML = ''; convertInfo(); };
+$('#convert').onclick = () => {
+  if (!S.rows.length) return msg(t('conv_scan_first'), 'warn');
+  if (!visible().some(r => r.format && r.format !== 'MP3')) return msg(t('conv_nothing', { skip: 'MP3' }), 'warn');
+  if (!S.converting) $('#clog').innerHTML = '';
+  convertInfo();
+  $('#dlg').showModal();
+};
+$('#dclose').onclick = () => $('#dlg').close();
+$('#dlg').addEventListener('close', () => { S.cancel = true; });
+$('#dgo').onclick = async () => {
+  const list = convertTargets(), log = $('#clog'), preset = $('#preset').value, out_dir = $('#outdir').value.trim(), root = S.root;
+  S.cancel = false; S.converting = true; $('#dgo').disabled = $('#preset').disabled = true;
+  let done = 0, skipped = 0, failed = 0;
+  for (const r of list) {
+    if (S.cancel) break;
+    const li = document.createElement('li'); li.textContent = '… ' + r.rel; log.prepend(li);
+    try {
+      const x = await post('/api/convert', { root, path: r.path, out_dir, preset, declip: $('#declip').checked });
+      if (x.skipped) { skipped++; li.innerHTML = `<span class="sub">${esc(t('conv_skipped'))}</span> ${esc(r.rel)}`; }
+      else {
+        done++; const extra = [x.kbps + ' kbps', x.scale_db < 0 ? t('conv_scale', { db: x.scale_db }) : ''].filter(Boolean).join(', ');
+        li.innerHTML = `<span class="ok">✓</span> ${esc(r.rel)} <span class="sub">${esc(extra)}</span>` + (x.warn ? ` <span class="warn">⚠ ${esc(x.warn)}</span>` : '');
+      }
+    } catch (e) { failed++; li.innerHTML = `<span class="bad">✗</span> ${esc(r.rel)} <span class="bad">${esc(e.message)}</span>`; }
+  }
+  S.converting = false; $('#dgo').disabled = $('#preset').disabled = false;
+  const sum = document.createElement('li'); sum.innerHTML = `<b>${esc(t(S.cancel ? 'stopped' : 'finished'))}</b>: ${esc(t('conv_summary', { done, skipped, failed }))}`; log.prepend(sum);
+  msg(t('conv_status', { done, skipped, failed, dir: out_dir }), failed ? 'warn' : 'ok');
+};
+
+applyI18n(); render();
+if (localStorage.lastRoot) $('#root').value = localStorage.lastRoot;
+if (!TOKEN) msg(t('no_token'), 'bad');
+else api('/api/status').then(j => { S.missing = j.missing; if (j.missing.length) msg(t('missing_tools', { list: j.missing.join(', ') }), 'bad'); }).catch(() => {});
+</script>
+</body>
+</html>
