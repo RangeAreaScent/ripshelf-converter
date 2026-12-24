@@ -10,12 +10,14 @@ A lightweight, free Mac app for the music on your own CDs: **rip a CD to lossles
 - Looks the disc up on [MusicBrainz](https://musicbrainz.org) and fills in album, artist and track names, which you can edit before ripping
 - Finds a cover online; you decide whether to add it
 - Saves lossless ALAC `.m4a` with tags and cover, into `~/Music/RipShelf/Artist/Album`, then opens that album
+- A different disc with the same names goes to its own folder (`Unknown Album (2)`), so nothing is skipped by mistake
 - Reads with [cd-paranoia](https://github.com/libcdio/libcdio-paranoia) error correction, or as a plain copy through macOS
 
 **Convert**
 - ALAC, FLAC, WAV and OGG to **MP3** (LAME `-V0`, `-V2` or 320 kbps CBR) or **AAC-LC 256 kbps `.m4a`** (Apple's encoder, built into macOS)
 - Your originals are never changed, and existing files are never overwritten
-- MP3 files are never re-encoded, and AAC files are never re-encoded to AAC
+- MP3 files are never re-encoded, and AAC files are never re-encoded to AAC. Converting other lossy files (AAC to MP3, OGG) shows a note first
+- Sources that differ only in extension are all converted (`Song.mp3`, `Song (wav).mp3`)
 - Every output is checked: length must match the source, and it is lowered just enough if it would clip
 - 88.2 kHz and higher sources are resampled to 44.1 kHz; CD-quality files are not resampled
 - Title, artist, album, album artist, year, track, disc, genre and cover are copied over
@@ -24,8 +26,19 @@ A lightweight, free Mac app for the music on your own CDs: **rip a CD to lossles
 - Edit tags for one track or many (MP3, M4A, FLAC, OGG)
 - MP3 tags are written as ID3v2.3 / UTF-16, which older players read best
 - Repair garbled Korean (CP949) and Japanese (Shift-JIS) tags
-- Fill tags from filenames, rename files from tags, number tracks
+- Fill tags from filenames, rename files from tags, number tracks album by album
 - Originals are backed up to a hidden `.backup` folder before saving (on by default)
+
+**Everyday use**
+- The last folder opens again when you start the app
+- Find a track with the search box (⌘F); ⌘S saves, ⌘A selects everything shown
+- In the table, Return and the arrow keys move between rows, and Shift-click selects a range
+- **Revert** undoes the selected tracks, or everything if none of them changed
+- Conversion shows progress, and **Show in Finder** opens the result
+
+**Fix for old players** (Tools menu)
+- Finds MP3 files whose tags are not ID3v2.3 (or still carry ID3v1), and MP3 or M4A covers that are PNG, progressive or larger than 500 px
+- Rewrites only tags and covers, never the audio; applied when you press **Save**
 
 **Album art and album info**
 - Drop in an image, or search online
@@ -100,7 +113,7 @@ Sony, Walkman, Apple, iTunes, Deezer and MusicBrainz are trademarks of their own
 
 ## 한국어 안내
 
-가지고 있는 CD의 음악을 정리하는 가벼운 무료 맥 앱입니다. **CD를 무손실 ALAC으로 리핑**하고(MusicBrainz에서 곡 정보를 가져옵니다), **ALAC·FLAC을 MP3나 AAC로 변환**하고, **ID3 태그를 고치고(깨진 한글 복구 포함)**, **앨범 커버를 넣어** 오래된 MP3 플레이어에서도 잘 보이게 해 줍니다. 화면은 설정에서 한국어로 바꿀 수 있습니다.
+가지고 있는 CD의 음악을 정리하는 가벼운 무료 맥 앱입니다. **CD를 무손실 ALAC으로 리핑**하고(MusicBrainz에서 곡 정보를 가져옵니다), **ALAC·FLAC을 MP3나 AAC로 변환**하고, **ID3 태그를 고치고(깨진 한글 복구 포함)**, **앨범 커버를 넣어** 오래된 MP3 플레이어에서도 잘 보이게 해 줍니다. 이미 파일에 든 최신 형식의 태그와 큰 커버는 [도구] → [구형 플레이어 호환 정리]로 한 번에 맞출 수 있습니다. 화면은 설정에서 한국어로 바꿀 수 있습니다. 단축키는 ⌘F(곡 찾기), ⌘S(저장), ⌘A(모두 선택)이고, 표에서는 Return·화살표로 줄을 옮기고 Shift+클릭으로 범위를 선택합니다.
 
 설치: `brew install ffmpeg lame libcdio-paranoia` → 이 폴더에서 `bash setup.command` → `RipShelf Converter.app` 실행.
 

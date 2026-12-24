@@ -10,6 +10,7 @@ import json
 import os
 import plistlib
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -29,7 +30,7 @@ import match                                                # noqa: E402
 import mutagen                                              # noqa: E402
 from mutagen.flac import FLAC, Picture                      # noqa: E402
 from mutagen.id3 import APIC, ID3, TIT2, TPE1               # noqa: E402
-from mutagen.mp4 import MP4                                 # noqa: E402
+from mutagen.mp4 import MP4, MP4Cover                       # noqa: E402
 from mutagen.wave import WAVE                               # noqa: E402
 
 
@@ -167,6 +168,8 @@ class AppTest(ServerTest):
         for rel in ("f.flac", "w.wav", "o.ogg"):
             self.assertTrue(files[rel]["cover"], rel)
         self.assertTrue(files["broken.mp3"]["error"])
+        shutil.copy(f"{self.lib}/l.m4a", f"{self.lib}/misnamed.mp3")      # 확장자가 틀린 파일도 오류 없이 읽는다
+        self.assertEqual(self.scan()["misnamed.mp3"]["error"], "")
 
     def test_save_writes_v23_keeps_audio_and_backs_up_once(self):
         self.make_library()
@@ -242,6 +245,97 @@ class AppTest(ServerTest):
         self.assertEqual(self.convert("f.flac", out="")[0], 400)
         self.assertEqual(self.convert("bad.flac")[0], 400)
         self.assertEqual([n for n in os.listdir(self.out) if n.endswith(".part")], [])
+
+    def test_same_name_different_extension_converts_both(self):
+        tone(f"{self.lib}/s.flac")
+        tone(f"{self.lib}/s.wav")
+        self.scan()
+        self.assertEqual(self.convert("s.wav")[1]["renamed"], "s (wav).mp3")
+        res = self.convert("s.flac")[1]
+        self.assertNotIn("skipped", res)
+        self.assertEqual(res["renamed"], "")
+        self.assertEqual(sorted(os.listdir(self.out)), ["s (wav).mp3", "s.mp3"])
+        self.assertTrue(self.convert("s.wav")[1]["skipped"])
+
+    def test_finder_opens_only_folders_we_converted_into(self):
+        tone(f"{self.lib}/s.flac")
+        self.scan()
+        opened, real = [], app.subprocess.run
+
+        def fake(cmd, **kw):
+            if cmd[0] != "open":
+                return real(cmd, **kw)
+            opened.append(cmd)
+        app.subprocess.run = fake
+        try:
+            self.assertEqual(self.call("/api/reveal", {"path": self.out})[0], 403)      # 아직 아무것도 안 넣은 폴더
+            self.assertEqual(self.convert("s.flac")[0], 200)
+            self.assertEqual(self.call("/api/reveal", {"path": self.lib})[0], 403)
+            self.assertEqual(self.call("/api/reveal", {"path": self.out})[0], 200)
+        finally:
+            app.subprocess.run = real
+        self.assertEqual(opened, [["open", "-R", os.path.join(os.path.realpath(self.out), "s.mp3")]])
+
+    # ---- safety nets
+    def test_a_failed_backup_leaves_no_half_copy(self):
+        self.make_library()
+        self.scan()
+        original, real = digest(f"{self.lib}/a.mp3"), app.shutil.copy2
+
+        def full_disk(src, dst):
+            with open(dst, "wb") as f:
+                f.write(b"half")
+            raise OSError(28, "No space left on device")
+        app.shutil.copy2 = full_disk
+        try:
+            self.assertFalse(self.save("a.mp3", {"title": "x"})["ok"])
+        finally:
+            app.shutil.copy2 = real
+        self.assertEqual(digest(f"{self.lib}/a.mp3"), original)
+        self.assertTrue(self.save("a.mp3", {"title": "x"})["ok"])
+        self.assertEqual(digest(f"{self.lib}/.backup/a.mp3"), original)
+
+    def test_the_window_hears_about_running_work(self):
+        seen, old = [], app.ON_UNSAVED
+        app.ON_UNSAVED = lambda n, busy: seen.append((n, busy))
+        try:
+            self.call("/api/unsaved", {"n": 0, "busy": True})
+            self.call("/api/unsaved", {"n": 2})
+        finally:
+            app.ON_UNSAVED = old
+        self.assertEqual(seen, [(0, True), (2, False)])
+
+    # ---- old players
+    def test_old_player_fix_rewrites_tags_and_cover_but_not_audio(self):
+        self.make_library()
+        ffmpeg("-f", "lavfi", "-i", "color=blue:size=900x900", "-frames:v", "1", f"{self.lib}/big.png")
+        with open(f"{self.lib}/big.png", "rb") as f:
+            png = f.read()
+        mp3 = f"{self.lib}/a.mp3"
+        t = ID3()
+        t.add(TIT2(encoding=3, text=["새 노래"]))
+        t.add(APIC(encoding=3, mime="image/png", type=3, desc="", data=png))
+        t.save(mp3, v1=2, v2_version=4)
+        m = MP4(f"{self.lib}/l.m4a")
+        m["covr"] = [MP4Cover(png, imageformat=MP4Cover.FORMAT_PNG)]
+        m.save()
+        files = self.scan()
+        self.assertEqual([files[x]["compat"] for x in ("a.mp3", "l.m4a", "v1.mp3", "f.flac")], [["tags", "cover"], ["cover"], ["tags"], []])
+        original, audio = digest(mp3), pcm(mp3)
+        for rel in ("a.mp3", "l.m4a", "v1.mp3"):
+            res = self.save(rel, {}, fix=True)
+            self.assertTrue(res["ok"], res)
+            self.assertEqual(res["entry"]["compat"], [], rel)
+        self.assertEqual(res["entry"]["tags"]["title"], "Old title")       # ID3v1에만 있던 값은 남는다
+        self.assertEqual(ID3(mp3).version[:2], (2, 3))
+        self.assertEqual(str(ID3(mp3)["TIT2"]), "새 노래")
+        self.assertEqual(max(app.jpeg_info(app.get_cover(mp3))[1:]), app.COVER_MAX_PX)
+        self.assertEqual(pcm(mp3), audio)
+        self.assertEqual(digest(f"{self.lib}/.backup/a.mp3"), original)
+        self.assertEqual(self.save("a.mp3", {"year": "2001"})["entry"]["compat"], [])
+        for preset, ext in (("V0", "mp3"), ("AAC256", "m4a")):           # 앱이 만든 결과는 처음부터 규격에 맞는다
+            self.assertEqual(self.convert("f.flac", preset)[0], 200)
+            self.assertEqual(app.load(f"{self.out}/f.{ext}", self.out)["compat"], [], ext)
 
     def test_busy_port_falls_back_to_a_free_one(self):
         if "PORT" in os.environ:
@@ -377,6 +471,26 @@ class RipTest(ServerTest):
         self.assertEqual(self.rip("copy", out="relative")[0], 400)
         self.assertEqual(self.rip("magic")[0], 400)
 
+    def test_two_unnamed_discs_do_not_hide_each_other(self):
+        toc = f"{self.volume}/.TOC.plist"
+        shutil.copy(toc, f"{self.tmp}/toc.keep")
+        one = {"album": {}, "tracks": [{"no": 1}]}
+        try:
+            first = self.rip("copy", **one)[1]
+            with open(toc, "wb") as f:      # 목차가 다른 두 번째 디스크
+                f.write(toc_plist([150, 150 + self.SECTORS], 150 + self.SECTORS * 2))
+            second, again = self.rip("copy", **one)[1], self.rip("copy", **one)[1]
+        finally:
+            shutil.move(f"{self.tmp}/toc.keep", toc)
+        base = f"{self.out}/Unknown Artist/Unknown Album"
+        self.assertEqual((first["dir"], second["dir"], again["dir"]), (base, base + " (2)", base + " (2)"))
+        self.assertEqual([r.get("skipped", False) for s in (first, second, again) for r in s["results"]], [False, False, True])
+        path = f"{base}/01 Track 1.m4a"
+        disc_id = app.ripped_from(path)
+        self.assertTrue(disc_id)
+        app.write_easy(path, {"title": "renamed later"})      # 앱에서 태그를 고쳐도 디스크 표시는 남는다
+        self.assertEqual(app.ripped_from(path), disc_id)
+
     def test_stop_kills_the_reader_and_waits(self):
         real = disc.read_track
 
@@ -422,6 +536,21 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(match.score("Band", "Blue", files, album)["confidence"], "strong")
         files[0]["length"] = 300
         self.assertEqual(match.score("Band", "Blue", files, album)["confidence"], "review")
+
+
+class ScreenTest(unittest.TestCase):
+    """화면(JS)의 깨진 글자 판정. node가 있을 때만."""
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_accented_names_are_not_taken_for_garbled_text(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "index.html"), encoding="utf-8") as f:
+            code = re.search(r"function fixMoji[\s\S]*?\nfunction suspect[\s\S]*?\n}\n", f.read()).group(0)
+        latin = ["Céline Dion", "Mylène Farmer", "Amélie", "São Paulo", "Coração", "Répétition", "être", "Don\x92t Stop", "Die Ärzte"]
+        garbled = [s.encode(enc).decode("latin-1") for s, enc in (
+            ("아이유", "cp949"), ("좋은 날", "cp949"), ("꿈", "cp949"), ("さくら", "shift_jis"), ("アイス", "shift_jis"), ("地図", "shift_jis"))]
+        js = code + f"const s = v => suspect({{title: v}}); console.log(JSON.stringify([{json.dumps(latin)}.map(s), {json.dumps(garbled)}.map(s)]))"
+        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [[False] * len(latin), [True] * len(garbled)])
 
 
 if __name__ == "__main__":

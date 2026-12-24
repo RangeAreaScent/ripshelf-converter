@@ -28,7 +28,7 @@ import mutagen
 from mutagen.flac import FLAC, Picture
 from mutagen.id3 import APIC, ID3, ID3NoHeaderError, TALB, TCON, TIT2, TPE1, TPE2, TPOS, TRCK, TYER
 from mutagen.mp3 import MP3
-from mutagen.mp4 import MP4, MP4Cover
+from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
 
 import disc
 import match
@@ -131,7 +131,7 @@ def get_cover(path):
 
 def load(path, root):
     d = {"path": path, "rel": os.path.relpath(path, root), "tags": {k: "" for k in FIELDS},
-         "format": "", "kbps": 0, "sr": 0, "bits": 0, "length": 0.0, "cover": False, "error": ""}
+         "format": "", "kbps": 0, "sr": 0, "bits": 0, "length": 0.0, "cover": False, "compat": [], "error": ""}
     try:
         f = mutagen.File(path)
         if f is None:
@@ -147,6 +147,7 @@ def load(path, root):
             d["format"] = "ALAC" if str(getattr(i, "codec", "")).startswith("alac") else "AAC"
         d["tags"] = read_tags(path)
         d["cover"] = cover_data(f) is not None
+        d["compat"] = compat_issues(path, f)
     except Exception as e:  # 깨진 파일 하나가 전체 스캔을 막지 않게
         d["error"] = str(e)
     return d
@@ -184,10 +185,33 @@ def jpeg_info(b):
     return None
 
 
+def cover_ok(data):
+    """구형 플레이어용 규격(베이스라인 JPEG, 장변 ≤ 500px)인지."""
+    j = jpeg_info(data)
+    return bool(j) and not j[0] and max(j[1], j[2]) <= COVER_MAX_PX
+
+
+def compat_issues(path, f):
+    """MP3·M4A에서 구형 플레이어가 못 읽을 수 있는 것. 'tags': ID3v2.3이 아니거나 ID3v1이 남음, 'cover': 규격 밖의 커버."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in (".mp3", ".m4a"):
+        return []
+    issues = []
+    if ext == ".mp3" and isinstance(f.tags, ID3):      # 확장자만 .mp3인 다른 형식은 건너뛴다
+        with open(path, "rb") as fh:
+            fh.seek(max(0, os.path.getsize(path) - 128))
+            v1 = fh.read(3) == b"TAG"
+        if v1 or f.tags.version[:2] != (2, 3) or any(getattr(x, "encoding", 0) in (2, 3) for x in f.tags.values()):
+            issues.append("tags")
+    data = cover_data(f)
+    if data and not cover_ok(data):
+        issues.append("cover")
+    return issues
+
+
 def prepare_cover(data):
     """구형 플레이어용(베이스라인 JPEG, 장변 ≤ 500px)으로 만든다. 이미 조건에 맞으면 재압축하지 않는다."""
-    j = jpeg_info(data)
-    if j and not j[0] and max(j[1], j[2]) <= COVER_MAX_PX:
+    if cover_ok(data):
         return data
     vf = (f"scale='min({COVER_MAX_PX},iw)':'min({COVER_MAX_PX},ih)'"
           ":force_original_aspect_ratio=decrease:force_divisible_by=2")
@@ -259,7 +283,13 @@ def backup_copy(root, path):
     dst = os.path.join(root, ".backup", os.path.relpath(path, root))
     if not os.path.exists(dst):                 # 가장 처음 원본을 보존
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copy2(path, dst)
+        part = dst + ".part"                    # 복사하다 실패해도(디스크 가득 참 등) 잘린 파일이 백업으로 남지 않게
+        try:
+            shutil.copy2(path, part)
+            os.replace(part, dst)
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
 
 
 def save_item(root, it, backup):
@@ -272,6 +302,10 @@ def save_item(root, it, backup):
         raise ValueError(tr("The staged cover expired. Pick it again", "커버 임시 데이터가 만료됨. 다시 선택하세요"))
     changes = {k: str(v).strip() for k, v in it.get("tags", {}).items() if k in FIELDS}
     ext = os.path.splitext(path)[1].lower()
+    if it.get("fix") and cover is None and ext in (".mp3", ".m4a"):     # 호환 정리: 이미 든 커버를 규격에 맞춘다
+        old = get_cover(path)                                           # (태그 형식은 아래 저장에서 v2.3이 된다)
+        if old and not cover_ok(old):
+            cover = prepare_cover(old)
     if backup:
         backup_copy(root, path)
     if ext == ".mp3":
@@ -359,6 +393,21 @@ def measure(path):
     return (-120.0 if pk.group(1) == "-inf" else float(pk.group(1))), int(n.group(1))
 
 
+SOURCE_ORDER = (".flac", ".m4a", ".wav", ".ogg")   # 이름이 같은 원본이 여럿일 때 원래 이름을 갖는 순서 (무손실 먼저)
+
+
+def twin_suffix(src):
+    """같은 폴더에 확장자만 다른 원본이 있으면 결과 이름이 겹친다. 첫 번째만 원래 이름을 쓰고 나머지는 ' (wav)'처럼 구분한다."""
+    def stem(name):
+        return unicodedata.normalize("NFC", os.path.splitext(name)[0]).casefold()
+
+    mine = os.path.basename(src)
+    ext = os.path.splitext(mine)[1].lower()
+    twins = [e for e in (os.path.splitext(n)[1].lower() for n in os.listdir(os.path.dirname(src)) if stem(n) == stem(mine))
+             if e in SOURCE_ORDER]
+    return "" if ext == min(twins, key=SOURCE_ORDER.index, default=ext) else f" ({ext[1:]})"
+
+
 def convert_one(root, src, out_dir, preset, declip):
     if not inside(src, root):
         raise PermissionError(tr("Path not allowed", "허용되지 않은 경로"))
@@ -374,9 +423,11 @@ def convert_one(root, src, out_dir, preset, declip):
         raise ValueError(tr("Already AAC. Re-encoding a lossy file only loses quality, so it is blocked",
                             "이미 AAC — 손실 압축 파일을 다시 인코딩하면 음질만 나빠져 막아 둠"))
     rel = unicodedata.normalize("NFC", os.path.relpath(src, root))   # 맥의 자소 분리(NFD) 파일명 방지
-    dst = os.path.join(out_dir, os.path.splitext(rel)[0] + (".m4a" if aac else ".mp3"))
+    suffix = twin_suffix(src)
+    dst = os.path.join(out_dir, os.path.splitext(rel)[0] + suffix + (".m4a" if aac else ".mp3"))
+    renamed = os.path.basename(dst) if suffix else ""
     if os.path.exists(dst):
-        return {"ok": True, "skipped": True, "dst": dst}
+        return {"ok": True, "skipped": True, "dst": dst, "renamed": renamed}
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     part = dst + ".part"
     try:
@@ -417,7 +468,7 @@ def convert_one(root, src, out_dir, preset, declip):
     finally:
         if os.path.exists(part):
             os.remove(part)
-    return {"ok": True, "dst": dst, "kbps": round(os.path.getsize(dst) * 8 / pi["dur"] / 1000),
+    return {"ok": True, "dst": dst, "renamed": renamed, "kbps": round(os.path.getsize(dst) * 8 / pi["dur"] / 1000),
             "scale_db": round(20 * math.log10(scale), 2), "peak_db": peak, "warn": warn}
 
 
@@ -425,6 +476,31 @@ def convert_one(root, src, out_dir, preset, declip):
 DISC = None                              # 마지막으로 찾은 디스크 (읽는 동안에는 마운트를 풀어서 다시 찾을 수 없다)
 RIP = {"running": False, "cancel": False, "process": None, "thread": None, "current": 0, "results": [], "dir": ""}
 RIP_LOCK = threading.Lock()
+DISC_ID_ATOM = "----:com.apple.iTunes:MusicBrainz Disc Id"     # 리핑한 파일에 적어 두는 디스크 ID
+
+
+def rip_name(track, tags):
+    number = f"{track['no']:02d}"
+    if tags.get("disc"):
+        number = f"{tags['disc']}-{number}"
+    return safe_name(f"{number} {tags.get('title') or 'Track ' + str(track['no'])}")
+
+
+def ripped_from(path):
+    """파일에 적힌 디스크 ID. 없거나 못 읽으면 빈 값."""
+    try:
+        return bytes(MP4(path).tags[DISC_ID_ATOM][0]).decode()
+    except Exception:
+        return ""
+
+
+def rip_dir(base, names, disc_id):
+    """저장할 폴더. 같은 이름의 파일이 다른 디스크 것이면 ' (2)' 폴더를 쓴다. 이름 없는 CD 두 장이 서로 '이미 있음'이 되지 않게."""
+    path, n = base, 1
+    while any(os.path.exists(f) and ripped_from(f) != disc_id for f in (os.path.join(path, x + ".m4a") for x in names)):
+        n += 1
+        path = f"{base} ({n})"
+    return path
 
 
 def watch_reader(p):
@@ -445,11 +521,7 @@ def stop_rip(wait=0):
 
 def rip_one(cd, track, album_dir, method, tags, cover):
     """트랙 하나를 읽어 태그·커버가 든 ALAC(.m4a)로 저장한다. 이미 있는 파일은 덮어쓰지 않는다."""
-    number = f"{track['no']:02d}"
-    if tags.get("disc"):
-        number = f"{tags['disc']}-{number}"
-    name = safe_name(f"{number} {tags.get('title') or 'Track ' + str(track['no'])}")
-    dst = os.path.join(album_dir, name + ".m4a")
+    dst = os.path.join(album_dir, rip_name(track, tags) + ".m4a")
     if os.path.exists(dst):
         return {"skipped": True, "path": dst}
     os.makedirs(album_dir, exist_ok=True)
@@ -462,6 +534,11 @@ def rip_one(cd, track, album_dir, method, tags, cover):
                 raise RuntimeError(tr("Stopped", "중단됨"))
             run_ok(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", wav, "-c:a", "alac", "-f", "ipod", part])
         write_easy(part, tags)
+        f = MP4(part)
+        if f.tags is None:
+            f.add_tags()
+        f.tags[DISC_ID_ATOM] = [MP4FreeForm(cd["id"].encode())]
+        f.save()
         if cover:
             write_m4a_cover(part, cover)
         os.replace(part, dst)
@@ -549,9 +626,11 @@ def api_cd_rip(q, body):
             items.append((audio[no], tags))
         if not items:
             raise ValueError(tr("Select at least one track", "곡을 하나 이상 고르세요"))
-        album_dir = os.path.join(out, safe_name(album["albumartist"]) or "Unknown Artist", safe_name(album["album"]) or "Unknown Album")
+        cd = {**DISC, "id": disc.disc_id(DISC)}
+        album_dir = rip_dir(os.path.join(out, safe_name(album["albumartist"]) or "Unknown Artist", safe_name(album["album"]) or "Unknown Album"),
+                            [rip_name(t, tags) for t, tags in items], cd["id"])
         RIP.update(running=True, cancel=False, process=None, current=0, results=[], dir=album_dir)
-    RIP["thread"] = threading.Thread(target=rip_job, args=(DISC, items, album_dir, method, cover), daemon=True)
+    RIP["thread"] = threading.Thread(target=rip_job, args=(cd, items, album_dir, method, cover), daemon=True)
     RIP["thread"].start()
     return {"dir": album_dir}
 
@@ -583,7 +662,8 @@ def api_scan(q, body):
 
 
 def api_pick_folder(q, body):
-    prompt = tr("Choose a music folder", "음악 폴더를 선택하세요")
+    prompt = (tr("Choose a folder to save to", "저장할 폴더를 고르세요") if q.get("for") == "save"
+              else tr("Choose a music folder", "음악 폴더를 선택하세요"))
     p = subprocess.run(["osascript", "-e", f'POSIX path of (choose folder with prompt "{prompt}")'],
                        capture_output=True, text=True)
     return {"path": p.stdout.strip().rstrip("/") if p.returncode == 0 else ""}
@@ -638,8 +718,23 @@ def api_cover_search(q, body):
 
 def api_convert(q, body):
     req = json.loads(body)
-    return convert_one(real_root(req["root"]), req["path"], os.path.expanduser(req["out_dir"]),
-                       req.get("preset", "V0"), req.get("declip", True))
+    out_dir = os.path.expanduser(req["out_dir"])
+    res = convert_one(real_root(req["root"]), req["path"], out_dir, req.get("preset", "V0"), req.get("declip", True))
+    OUT_DIRS.add(os.path.realpath(out_dir))
+    return res
+
+
+OUT_DIRS = set()      # 이번 실행에서 변환 결과를 넣은 폴더. Finder로 열 수 있는 곳은 여기뿐
+
+
+def api_reveal(q, body):
+    path = os.path.realpath(os.path.expanduser(json.loads(body)["path"]))
+    if path not in OUT_DIRS:
+        raise PermissionError(tr("Path not allowed", "허용되지 않은 경로"))
+    names = sorted(n for n in os.listdir(path) if not n.startswith("."))
+    # 안의 항목 하나를 짚어 폴더를 연다. 'open -R'은 무엇도 실행하지 않는다
+    subprocess.run(["open", "-R", os.path.join(path, names[0]) if names else path], check=True)
+    return {}
 
 
 # --- 앨범 정보 가져오기 (iTunes + Deezer, 둘 다 키 불필요). 자동 적용은 하지 않고 후보/트랙 목록만 돌려준다 ---
@@ -827,9 +922,10 @@ ON_UNSAVED = None      # 앱 창이 있으면 run_window가 채운다
 
 
 def api_unsaved(q, body):
-    """저장 안 한 곡 수를 화면이 알려 준다. 창을 닫을 때 확인창을 띄울지 여기서 정해 둔다."""
+    """저장 안 한 곡 수와 작업 중인지를 화면이 알려 준다. 창을 닫을 때 확인창을 띄울지 여기서 정해 둔다."""
     if ON_UNSAVED:
-        ON_UNSAVED(int(json.loads(body)["n"]))
+        state = json.loads(body)
+        ON_UNSAVED(int(state["n"]), bool(state.get("busy")))
     return {}
 
 
@@ -837,7 +933,7 @@ ROUTES = {("POST", "/api/unsaved"): api_unsaved, ("GET", "/api/scan"): api_scan,
           ("POST", "/api/save"): api_save, ("GET", "/api/cover"): api_cover,
           ("GET", "/api/cover/tmp"): api_cover_tmp, ("POST", "/api/cover/upload"): api_cover_upload,
           ("POST", "/api/cover/fetch"): api_cover_fetch, ("GET", "/api/cover/search"): api_cover_search,
-          ("POST", "/api/convert"): api_convert,
+          ("POST", "/api/convert"): api_convert, ("POST", "/api/reveal"): api_reveal,
           ("GET", "/api/album/search"): api_album_search, ("GET", "/api/album/tracks"): api_album_tracks,
           ("POST", "/api/rename"): api_rename, ("POST", "/api/album/match"): api_album_match,
           ("GET", "/api/status"): api_status,
@@ -970,13 +1066,15 @@ def run_window(srv, url):
         from webview.dom import DOMEventHandler
         win.dom.document.events.drop += DOMEventHandler(on_drop, True, True)   # 기본 동작(파일 열기) 막기 + 앱 안에서만 처리
 
-    def set_unsaved(n):
+    def set_unsaved(n, busy):
         """브라우저의 beforeunload 대신. 닫는 순간에는 JS를 부를 수 없다(메인 스레드가 서로 기다리며 앱이 멈춤).
         그래서 미리 받아 둔 값으로 pywebview의 기본 확인창을 켜고 끈다."""
-        win.confirm_close = n > 0
+        win.confirm_close = n > 0 or busy
+        why = [tr("A conversion or rip is running and will stop.", "변환·리핑 중이라 닫으면 중단돼요.")] if busy else []
+        if n:
+            why.append(tr(f"{n} track(s) have unsaved changes.", f"저장하지 않은 변경이 {n}곡 있어요."))
         win.localization.update({
-            "global.quitConfirmation": tr(f"{n} track(s) have unsaved changes. Close anyway?",
-                                          f"저장하지 않은 변경이 {n}곡 있어요. 그래도 닫을까요?"),
+            "global.quitConfirmation": " ".join(why + [tr("Close anyway?", "그래도 닫을까요?")]),
             "global.quit": tr("Close", "닫기"), "global.ok": tr("OK", "확인"), "global.cancel": tr("Cancel", "취소")})
 
     global ON_UNSAVED
