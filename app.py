@@ -34,6 +34,8 @@ import disc
 import match
 
 os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")
+if getattr(sys, "frozen", False):      # 배포용 앱(packaging/build.sh)은 안에 담은 도구를 먼저 쓴다
+    os.environ["PATH"] = os.path.join(sys._MEIPASS, "bin") + os.pathsep + os.environ["PATH"]
 
 APP_NAME = "RipShelf Converter"
 USER_AGENT = "RipShelfConverter"

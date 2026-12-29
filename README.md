@@ -48,14 +48,22 @@ A lightweight, free Mac app for the music on your own CDs: **rip a CD to lossles
 
 Nothing is written to your files until you press **Save**. The interface is in English or Korean.
 
-## Requirements
+## Download
 
-- macOS (developed and tested on macOS 27)
+For Apple Silicon Macs with macOS 13 or newer (tested only on macOS 27).
+
+1. Download the `.dmg` from the [latest release](https://github.com/RangeAreaScent/ripshelf-converter/releases/latest)
+2. Open it and drag **RipShelf Converter** to Applications
+
+Everything the app needs is inside, so there is nothing else to install. The app is signed and notarized by Apple. CD ripping also needs a CD drive.
+
+## Run from source
+
+Use this on an Intel Mac, or if you want to change the code.
+
 - Python 3.9 or newer (tested with 3.11)
 - [Homebrew](https://brew.sh) packages `ffmpeg` and `lame`
 - For CD ripping: a CD drive, and `libcdio-paranoia` for error correction
-
-## Install
 
 ```bash
 brew install ffmpeg lame libcdio-paranoia
@@ -100,13 +108,13 @@ It creates a local Python environment and builds **RipShelf Converter.app** in t
 .venv/bin/python -m unittest discover tests
 ```
 
-`run.command` starts the app without the `.app` bundle, and `.venv/bin/python app.py --browser` opens it in a web browser. Design notes and the reasons behind the audio settings are in [DESIGN.md](DESIGN.md) (Korean).
+`run.command` starts the app without the `.app` bundle, and `.venv/bin/python app.py --browser` opens it in a web browser. `packaging/build.sh` builds the self-contained app and the DMG: it compiles FFmpeg, LAME and cd-paranoia from source, and signs and notarizes if you give it a Developer ID identity (see the top of the script). Design notes and the reasons behind the audio settings are in [DESIGN.md](DESIGN.md) (Korean).
 
 ## License
 
 [GPL-3.0-or-later](LICENSE). Free to use, change and share; shared changes must stay open source.
 
-Uses [mutagen](https://github.com/quodlibet/mutagen) (GPL-2.0-or-later), [pywebview](https://github.com/r0x0r/pywebview) (BSD-3-Clause), [PyObjC](https://github.com/ronaldoussoren/pyobjc) (MIT) and [certifi](https://github.com/certifi/python-certifi) (MPL-2.0). `ffmpeg`, `lame` and `cd-paranoia` are installed separately and are not included.
+Uses [mutagen](https://github.com/quodlibet/mutagen) (GPL-2.0-or-later), [pywebview](https://github.com/r0x0r/pywebview) (BSD-3-Clause), [PyObjC](https://github.com/ronaldoussoren/pyobjc) (MIT) and [certifi](https://github.com/certifi/python-certifi) (MPL-2.0). The downloadable app also includes FFmpeg (LGPL), LAME (LGPL), libcdio-paranoia (GPL-3.0) and Python; see [packaging/THIRD_PARTY.md](packaging/THIRD_PARTY.md). When you run from source, `ffmpeg`, `lame` and `cd-paranoia` are installed separately.
 
 Sony, Walkman, Apple, iTunes, Deezer and MusicBrainz are trademarks of their owners. This project is not affiliated with any of them.
 
@@ -116,6 +124,6 @@ Sony, Walkman, Apple, iTunes, Deezer and MusicBrainz are trademarks of their own
 
 가지고 있는 CD의 음악을 정리하는 가벼운 무료 맥 앱입니다. **CD를 무손실 ALAC으로 리핑**하고(MusicBrainz에서 곡 정보를 가져옵니다), **ALAC·FLAC을 MP3나 AAC로 변환**하고, **ID3 태그를 고치고(깨진 한글 복구 포함)**, **앨범 커버를 넣어** 오래된 MP3 플레이어에서도 잘 보이게 해 줍니다. 이미 파일에 든 최신 형식의 태그와 큰 커버는 [도구] → [구형 플레이어 호환 정리]로 한 번에 맞출 수 있습니다. 화면은 설정에서 한국어로 바꿀 수 있습니다. 단축키는 ⌘F(곡 찾기), ⌘S(저장), ⌘A(모두 선택)이고, 표에서는 Return·화살표로 줄을 옮기고 Shift+클릭으로 범위를 선택합니다.
 
-설치: `brew install ffmpeg lame libcdio-paranoia` → 이 폴더에서 `bash setup.command` → `RipShelf Converter.app` 실행.
+설치(Apple Silicon, macOS 13 이상): [릴리스](https://github.com/RangeAreaScent/ripshelf-converter/releases/latest)에서 `.dmg`를 받아 앱을 응용 프로그램 폴더로 끌어다 놓으면 끝입니다. 소스에서 실행하려면 `brew install ffmpeg lame libcdio-paranoia` → 이 폴더에서 `bash setup.command` → `RipShelf Converter.app` 실행.
 
 CD 리핑은 실제 드라이브에서 아직 시험하지 않았고(가상 디스크로만 확인), 다른 리핑 결과와 비교하는 검증은 하지 않습니다. 실제 플레이어에서의 재생도 아직 확인하지 않았으니 몇 곡으로 먼저 시험해 주세요.
