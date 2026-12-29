@@ -5,7 +5,7 @@
 ## 1. 구성
 - Python 3.11 + `mutagen`(태그) + `ffmpeg`(디코딩) + `lame` CLI 3.100(MP3) · macOS 내장 `afconvert`(AAC). 로컬 웹 UI.
 - 원본 파일은 변환 중 절대 수정하지 않는다. 출력은 별도 폴더, 기존 파일은 덮어쓰지 않는다.
-- 태그 편집은 쓰기 전에 화면에서 미리보기하고, 저장 시 `.backup/`에 원본을 복사한다.
+- 태그 편집은 쓰기 전에 화면에서 미리보기하고, 설정에서 백업을 켜면 저장 시 `.backup/`에 원본을 복사한다.
 
 ## 2. 변환 파이프라인 (음질 우선)
 ```
@@ -22,7 +22,7 @@ AAC(.m4a) 경로 (2026-12-21 추가)
 ```
 원본(ALAC/FLAC/WAV/OGG)
   └ ffmpeg 디코딩 → [44.1/48k가 아니면 44.1k 리샘플] → 임시 WAV(s24)
-       └ afconvert -f m4af -d aac -s 2(제한 VBR) -b 256000 -q 127
+       └ afconvert -f m4af -d aac -s 2(제한 VBR) -b 256000|192000|128000 -q 127
             └ 같은 검증(길이·피크), 넘으면 ffmpeg volume으로 줄여 재인코딩
                  └ mutagen: iTunes 방식 MP4 태그 + covr(JPEG). 갭리스 정보(iTunSMPB)는 그대로 둔다
 ```
@@ -36,7 +36,7 @@ AAC(.m4a) 경로 (2026-12-21 추가)
 | 결정 | 이유 | 근거 |
 |---|---|---|
 | 인코더는 `lame` CLI 직접 사용 (ffmpeg 내장 libmp3lame 아님) | ffmpeg 래퍼는 알고리즘 품질 기본값이 lame CLI와 다르고(5 vs 3), VBR 헤더도 다르게 기록된다는 이슈가 있음. 이 Mac의 `lame --longhelp`로 기본 `-q 3` 확인 | [ffmpeg #3967](https://trac.ffmpeg.org/ticket/3967), [#8763](https://trac.ffmpeg.org/ticket/8763), 로컬 실측 |
-| 기본 프리셋 `-V0` (평균 약 230~245 kbps). `-V2`, `CBR 320`은 옵션 | Hydrogenaudio가 `-V0`~`-V3`을 "보통 투명(transparent)"으로, `-b 320`을 대안으로 권장. 추가 `-q` 지정은 하지 않음(가장 많이 검증된 기본 경로) | [HA wiki: LAME](https://wiki.hydrogenaudio.org/index.php/LAME), [HA 토론](https://hydrogenaud.io/index.php/topic,100256.0.html) |
+| 기본 프리셋 `-V0` (평균 약 230~245 kbps). `-V2`(약 190), `-V5`(약 130), `CBR 320/192/128`, AAC 256/192/128은 옵션. 고른 형식은 기억 | Hydrogenaudio가 `-V0`~`-V3`을 "보통 투명(transparent)"으로, `-b 320`을 대안으로 권장. 추가 `-q` 지정은 하지 않음(가장 많이 검증된 기본 경로) | [HA wiki: LAME](https://wiki.hydrogenaudio.org/index.php/LAME), [HA 토론](https://hydrogenaud.io/index.php/topic,100256.0.html) |
 | ALAC 디코딩은 ffmpeg | 16bit/44.1k 샘플로 원본 WAV와 디코딩 PCM의 md5가 완전히 일치 | 로컬 실측 (무손실 확인) |
 | 게인·노멀라이즈·EQ는 기본으로 하지 않음 | 음질 변형 최소화. 단, 아래 클리핑 방지는 예외 | — |
 | 샘플레이트 유지 (32/44.1/48k), 그 외는 44.1k로 리샘플 | A728 지원 샘플레이트가 32/44.1/48k. **CD 리핑(44.1k)은 리샘플러가 아예 동작하지 않음.** 리샘플 대상은 88.2k/96k 이상 하이레조뿐 | [A728 매뉴얼](https://www.manualowl.com/m/Sony/NWZ-A728/Manual/71852?page=126), [ffmpeg resampler](https://www.ffmpeg.org/ffmpeg-resampler.html) |
@@ -83,7 +83,7 @@ AAC(.m4a) 경로 (2026-12-21 추가)
 
 언어·설정·화면 구성
 - 화면 문구는 **영어가 기본**, [Settings]에서 한국어로 바꾼다. 문구는 `i18n.js`(두 언어의 키가 같아야 함), 서버가 만드는 오류·확인창 문구는 `app.py`의 `tr(en, ko)`. 화면이 요청마다 `X-Lang` 헤더로 언어를 알려 주고, 선택은 `localStorage`에 남는다.
-- 설정: 언어, 저장 전 원본 백업(기본 켬, 툴바에서 설정으로 이동).
+- 설정: 언어, 저장 전 원본 백업(기본 끔, 툴바에서 설정으로 이동).
 - 화면: 왼쪽 앨범 목록(커버 썸네일, 커버가 없으면 빈 CD 모양, `No cover`/`Needs tags`/`Edited` 표시) · 가운데 곡 표 · 오른쪽 편집 패널. 앨범을 누르면 그 곡들만 보이고 선택된다. 선택 대상 작업은 **화면에 보이는 곡**에만 적용된다. 덜 쓰는 편집 도구는 [Tools] 메뉴.
 - 앨범 묶기: 폴더 단위. `CD1`/`Disc 2` 하위 폴더는 상위로 합치고, 한 폴더에 앨범 태그가 여러 개면 나눈다.
 

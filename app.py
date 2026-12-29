@@ -50,8 +50,9 @@ EASY_KEYS = {"title": "title", "artist": "artist", "album": "album", "albumartis
              "year": "date", "track": "tracknumber", "disc": "discnumber", "genre": "genre"}
 
 # --- 변환 설정 (근거: DESIGN.md) ---
-PRESETS = {"V0": ["-V0"], "V2": ["-V2"], "CBR320": ["-b", "320"]}   # LAME → .mp3
-AAC_PRESET = "AAC256"       # Apple AAC-LC 제한 VBR 256 kbps → .m4a (macOS 내장 afconvert)
+PRESETS = {"V0": ["-V0"], "V2": ["-V2"], "V5": ["-V5"],       # LAME → .mp3
+           "CBR320": ["-b", "320"], "CBR192": ["-b", "192"], "CBR128": ["-b", "128"]}
+AAC_PRESETS = {"AAC256": 256000, "AAC192": 192000, "AAC128": 128000}   # Apple AAC-LC 제한 VBR → .m4a (macOS 내장 afconvert)
 AAC_RATES = {44100, 48000}  # 32 kHz에서는 256 kbps 설정이 거부됨(실측) → 44.1k로 리샘플
 NATIVE_RATES = {32000, 44100, 48000}              # NWZ-A728 지원 샘플레이트. 그 외는 44.1k로 리샘플
 RESAMPLE_AF = "aresample=44100:filter_size=128"   # swr 기본(32)보다 통과대역·alias 차단이 훨씬 좋음
@@ -232,6 +233,19 @@ def store_cover(data):
 
 
 # ============================================================ 태그 쓰기
+def sidecar(path):
+    return os.path.join(os.path.dirname(path), "._" + os.path.basename(path))
+
+
+def drop_sidecar(path):
+    """FAT·exFAT(워크맨 등)에 파일을 쓰면 macOS가 '._이름'을 옆에 만들고, 일부 플레이어는 이를 빈 곡으로 보여 준다.
+    우리가 쓴 파일의 것을 지운다. APFS·HFS+에서는 생기지 않아 아무 일도 없다."""
+    try:
+        os.remove(sidecar(path))
+    except OSError:          # 없거나 지울 수 없어도 음악 파일은 이미 잘 써졌다
+        pass
+
+
 def write_mp3(path, changes, cover=None):
     """ID3v2.3 + UTF-16, ID3v1 제거 (구형 Walkman 호환). 바꾸지 않은 프레임은 건드리지 않는다."""
     try:
@@ -287,6 +301,7 @@ def backup_copy(root, path):
         try:
             shutil.copy2(path, part)
             os.replace(part, dst)
+            drop_sidecar(dst)
         finally:
             if os.path.exists(part):
                 os.remove(part)
@@ -306,6 +321,7 @@ def save_item(root, it, backup):
         old = get_cover(path)                                           # (태그 형식은 아래 저장에서 v2.3이 된다)
         if old and not cover_ok(old):
             cover = prepare_cover(old)
+    had_sidecar = os.path.exists(sidecar(path))      # 원래 있던 '._' 파일은 건드리지 않는다
     if backup:
         backup_copy(root, path)
     if ext == ".mp3":
@@ -318,6 +334,8 @@ def save_item(root, it, backup):
             write_m4a_cover(path, cover)
     else:
         raise ValueError(tr("Read-only format", "읽기 전용 형식"))
+    if not had_sidecar:
+        drop_sidecar(path)
     return load(path, root)
 
 
@@ -363,7 +381,7 @@ def encode(src, dst, preset, pi, scale):
             raise RuntimeError(tr("Decoding failed: ", "디코딩 실패: ") + ferr.read().decode(errors="replace")[-300:])
 
 
-def encode_aac(src, dst, pi, scale):
+def encode_aac(src, dst, pi, scale, bitrate):
     """ffmpeg로 디코딩 → 임시 WAV → afconvert(파이프를 못 읽음). 갭리스 정보(iTunSMPB)가 원본 길이 그대로 기록된다."""
     af = []
     if pi["sr"] not in AAC_RATES:
@@ -378,7 +396,7 @@ def encode_aac(src, dst, pi, scale):
         if pi["ch"] > 2:
             cmd += ["-ac", "2"]
         run_ok(cmd + ["-c:a", "pcm_s24le", wav])        # 24비트면 16·24비트 원본이 손실 없이 넘어간다
-        run_ok(["afconvert", "-f", "m4af", "-d", "aac", "-s", "2", "-b", "256000", "-q", "127", wav, dst])
+        run_ok(["afconvert", "-f", "m4af", "-d", "aac", "-s", "2", "-b", str(bitrate), "-q", "127", wav, dst])
 
 
 def measure(path):
@@ -411,7 +429,7 @@ def twin_suffix(src):
 def convert_one(root, src, out_dir, preset, declip):
     if not inside(src, root):
         raise PermissionError(tr("Path not allowed", "허용되지 않은 경로"))
-    aac = preset == AAC_PRESET
+    aac = preset in AAC_PRESETS
     if preset not in PRESETS and not aac:
         raise ValueError(tr("Unknown preset", "알 수 없는 프리셋"))
     if not os.path.isabs(out_dir):               # 빈 값·상대 경로는 앱 폴더 안에 써 버린다
@@ -436,7 +454,7 @@ def convert_one(root, src, out_dir, preset, declip):
         scale, peak, warn = 1.0, None, ""
         for _ in range(4):
             if aac:
-                encode_aac(src, part, pi, scale)
+                encode_aac(src, part, pi, scale, AAC_PRESETS[preset])
             else:
                 encode(src, part, preset, pi, scale)
             peak, n = measure(part)
@@ -465,6 +483,7 @@ def convert_one(root, src, out_dir, preset, declip):
         else:
             write_mp3(part, tags, cover)
         os.replace(part, dst)
+        drop_sidecar(dst)
     finally:
         if os.path.exists(part):
             os.remove(part)
@@ -542,6 +561,7 @@ def rip_one(cd, track, album_dir, method, tags, cover):
         if cover:
             write_m4a_cover(part, cover)
         os.replace(part, dst)
+        drop_sidecar(dst)
     finally:
         if os.path.exists(part):
             os.remove(part)
@@ -661,10 +681,23 @@ def api_scan(q, body):
     return {"root": root, "files": scan(root)}
 
 
+def pick_start(path):
+    """선택창을 처음 열 곳: 지금 쓰는 폴더가 목록에 보이도록 그 위 폴더 (없으면 있는 곳까지 올라간다)"""
+    d = os.path.dirname(os.path.expanduser(path).rstrip("/"))
+    while os.path.isabs(d) and not os.path.isdir(d):
+        d = os.path.dirname(d)
+    return d if os.path.isabs(d) else ""
+
+
 def api_pick_folder(q, body):
     prompt = (tr("Choose a folder to save to", "저장할 폴더를 고르세요") if q.get("for") == "save"
               else tr("Choose a music folder", "음악 폴더를 선택하세요"))
-    p = subprocess.run(["osascript", "-e", f'POSIX path of (choose folder with prompt "{prompt}")'],
+    # 시작 위치를 안 주면 macOS가 마지막 위치 하나를 원본용·저장용 선택창에 같이 쓴다
+    start = pick_start(q.get("start", ""))
+    where = " default location (POSIX file (item 2 of argv) as alias)" if start else ""
+    p = subprocess.run(["osascript", "-e", "on run argv",
+                        "-e", "POSIX path of (choose folder with prompt (item 1 of argv)" + where + ")",
+                        "-e", "end run", prompt] + ([start] if start else []),     # 경로는 인자로: 스크립트에 끼워 넣지 않는다
                        capture_output=True, text=True)
     return {"path": p.stdout.strip().rstrip("/") if p.returncode == 0 else ""}
 
@@ -675,7 +708,7 @@ def api_save(q, body):
     results = []
     for it in req["items"]:
         try:
-            results.append({"path": it["path"], "ok": True, "entry": save_item(root, it, req.get("backup", True))})
+            results.append({"path": it["path"], "ok": True, "entry": save_item(root, it, req.get("backup", False))})
         except Exception as e:
             results.append({"path": it["path"], "ok": False, "error": str(e)})
     return {"results": results}

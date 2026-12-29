@@ -14,8 +14,9 @@ A lightweight, free Mac app for the music on your own CDs: **rip a CD to lossles
 - Reads with [cd-paranoia](https://github.com/libcdio/libcdio-paranoia) error correction, or as a plain copy through macOS
 
 **Convert**
-- ALAC, FLAC, WAV and OGG to **MP3** (LAME `-V0`, `-V2` or 320 kbps CBR) or **AAC-LC 256 kbps `.m4a`** (Apple's encoder, built into macOS)
+- ALAC, FLAC, WAV and OGG to **MP3** (LAME `-V0`, `-V2`, `-V5`, or 320 / 192 / 128 kbps CBR) or **AAC-LC `.m4a`** at 256 / 192 / 128 kbps (Apple's encoder, built into macOS). The app remembers the format you picked
 - Your originals are never changed, and existing files are never overwritten
+- Subfolders are kept. A save folder you choose is remembered; in it, songs at the top of the opened folder go into a folder with that folder's name, so albums do not get mixed
 - MP3 files are never re-encoded, and AAC files are never re-encoded to AAC. Converting other lossy files (AAC to MP3, OGG) shows a note first
 - Sources that differ only in extension are all converted (`Song.mp3`, `Song (wav).mp3`)
 - Every output is checked: length must match the source, and it is lowered just enough if it would clip
@@ -27,7 +28,7 @@ A lightweight, free Mac app for the music on your own CDs: **rip a CD to lossles
 - MP3 tags are written as ID3v2.3 / UTF-16, which older players read best
 - Repair garbled Korean (CP949) and Japanese (Shift-JIS) tags
 - Fill tags from filenames, rename files from tags, number tracks album by album
-- Originals are backed up to a hidden `.backup` folder before saving (on by default)
+- Optionally copies originals to a hidden `.backup` folder before saving (off by default, turn it on in Settings)
 
 **Everyday use**
 - The last folder opens again when you start the app

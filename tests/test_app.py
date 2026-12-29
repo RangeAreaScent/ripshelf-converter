@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.parse import quote
@@ -30,6 +31,7 @@ import match                                                # noqa: E402
 import mutagen                                              # noqa: E402
 from mutagen.flac import FLAC, Picture                      # noqa: E402
 from mutagen.id3 import APIC, ID3, TIT2, TPE1               # noqa: E402
+from mutagen.mp3 import MP3                                 # noqa: E402
 from mutagen.mp4 import MP4, MP4Cover                       # noqa: E402
 from mutagen.wave import WAVE                               # noqa: E402
 
@@ -186,6 +188,43 @@ class AppTest(ServerTest):
         self.assertEqual(digest(f"{self.lib}/.backup/a.mp3"), original)
         self.assertNotIn(".backup/a.mp3", self.scan())
 
+    def test_save_removes_only_the_hidden_file_it_created(self):
+        # FAT·exFAT에서는 쓰기만 해도 macOS가 '._이름'을 만든다. 시험 폴더는 APFS라서 저장 중에 생기는 것을 흉내 낸다
+        self.make_library()
+        self.scan()
+        write = app.write_mp3
+        def write_and_leave_sidecar(path, *args):
+            write(path, *args)
+            open(app.sidecar(path), "ab").close()
+        app.write_mp3 = write_and_leave_sidecar
+        self.addCleanup(setattr, app, "write_mp3", write)
+        open(app.sidecar(f"{self.lib}/a.mp3"), "ab").close()              # 저장 전부터 있던 것
+        self.assertTrue(self.save("a.mp3", {"title": "x"})["ok"])
+        self.assertTrue(self.save("v1.mp3", {"title": "y"})["ok"])
+        self.assertTrue(os.path.exists(f"{self.lib}/._a.mp3"))
+        self.assertFalse(os.path.exists(f"{self.lib}/._v1.mp3"))
+
+    def test_folder_picker_starts_next_to_the_folder_in_use(self):
+        os.makedirs(os.path.join(self.lib, "Albums", "One"))
+        albums = os.path.join(self.lib, "Albums")
+        def asked(start):
+            done = subprocess.CompletedProcess([], 1, "", "")
+            with mock.patch.object(app.subprocess, "run", return_value=done) as run:
+                app.api_pick_folder({"start": start} if start is not None else {}, b"")
+            args = run.call_args.args[0]
+            return args[-1] if any("default location" in a for a in args) else None
+        self.assertEqual(asked(os.path.join(albums, "One")), albums)          # 형제 폴더가 보이게
+        self.assertEqual(asked(os.path.join(albums, "Gone", "Two_aac")), albums)   # 아직 없는 폴더면 있는 곳까지
+        self.assertIsNone(asked(None))
+        self.assertIsNone(asked("not an absolute path"))
+
+    def test_backup_is_off_unless_asked(self):
+        self.make_library()
+        self.scan()
+        status, res = self.call("/api/save", {"root": self.lib, "items": [{"path": f"{self.lib}/a.mp3", "tags": {"title": "x"}}]})
+        self.assertTrue(res["results"][0]["ok"], res)
+        self.assertFalse(os.path.exists(f"{self.lib}/.backup"))
+
     def test_cover_goes_into_mp3_and_m4a_but_not_flac(self):
         self.make_library()
         self.scan()
@@ -232,6 +271,24 @@ class AppTest(ServerTest):
             self.assertEqual(digest(f"{self.lib}/{rel}"), before)
         self.assertEqual(MP4(f"{self.out}/f.m4a").info.codec, "mp4a.40.2")
         self.assertTrue(self.convert("f.flac")[1]["skipped"])
+
+    def test_every_format_in_the_list_converts(self):
+        ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=3:c=pink:a=0.3:r=44100", "-ac", "2", f"{self.lib}/n.flac")
+        self.scan()
+        with open(os.path.join(os.path.dirname(app.__file__), "index.html"), encoding="utf-8") as f:
+            menu = re.search(r'<select id="preset">(.*?)</select>', f.read(), re.S).group(1)
+        offered = re.findall(r'value="(\w+)"', menu)
+        self.assertEqual(set(offered), set(app.PRESETS) | set(app.AAC_PRESETS))
+        rate = {}
+        for preset in offered:
+            status, res = self.convert("n.flac", preset, out=f"{self.out}/{preset}")
+            self.assertEqual(status, 200, res)
+            info = (MP4 if preset in app.AAC_PRESETS else MP3)(res["dst"]).info
+            self.assertEqual(info.sample_rate, 44100, preset)
+            rate[preset] = info.bitrate
+        self.assertEqual([round(rate[p] / 1000) for p in ("CBR320", "CBR192", "CBR128")], [320, 192, 128])
+        for high, low in (("V0", "V2"), ("V2", "V5"), ("AAC256", "AAC192"), ("AAC192", "AAC128")):
+            self.assertGreater(rate[high], rate[low], rate)
 
     def test_convert_refuses_bad_requests(self):
         self.make_library()
